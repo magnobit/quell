@@ -1,0 +1,4 @@
+qiskit-aer==0.18.4
+psutil==7.2.2
+python-dateutil==4.0.0
+tzdata==2026.6

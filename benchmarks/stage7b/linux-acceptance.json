@@ -1,0 +1,683 @@
+{
+  "schema": "quell-sdk-acceptance-v1",
+  "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.41",
+  "python": "3.12.16",
+  "versions": {
+    "magnobit-quell-sdk": "0.1.0a1",
+    "qiskit": "2.5.2",
+    "qiskit-qasm3-import": "0.6.0",
+    "numpy": "2.5.5"
+  },
+  "binary_sha256": "e54eeb687f210a22b15e6d27dc1d27e7d0228808432e3337235da4507b6a8354",
+  "capabilities": {
+    "build": {
+      "GoVersion": "go1.26.11",
+      "MainPath": "github.com/magnobit/quell",
+      "MainVersion": "v1.1.10-0.20261012131324-70fb0295a4cd+dirty",
+      "ModuleVersion": "v1.1.10-0.20261012131324-70fb0295a4cd+dirty",
+      "VCSRevision": "70fb0295a4cd6d6a2166ad1765bd9facafb57782"
+    },
+    "cli_version": "0.0.9",
+    "compiler": "quell-compiler-v1",
+    "conversion_schema": "quell-stage7a-conversion-v1",
+    "engines": [
+      "local-statevector"
+    ],
+    "identity": {
+      "binary_hash": "sha256:e54eeb687f210a22b15e6d27dc1d27e7d0228808432e3337235da4507b6a8354",
+      "dependencies": [
+        "github.com/magnobit/quell@v1.1.10-0.20261012131324-70fb0295a4cd+dirty",
+        "github.com/spf13/cobra@v1.10.2#h1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=",
+        "github.com/spf13/pflag@v1.0.9#h1:9exaQaMOCwffKiiiYk6/BndUBv+iRViNW+4lEMi0PvY=",
+        "go=go1.26.11",
+        "gopkg.in/yaml.v3@v3.0.1#h1:fxVm/GzAzEWqLHuvctI91KS9hhNmmWOoWu0XTYJS7CA="
+      ]
+    },
+    "ir": "quell-ir-v1",
+    "language": "0.10.0",
+    "operations": [
+      "validate",
+      "compile",
+      "convert",
+      "run",
+      "verify"
+    ],
+    "targets": [
+      "openqasm-3"
+    ]
+  },
+  "gates": [
+    "RuntimeUnavailable",
+    "IncompatibleExecutable",
+    "InvalidInput",
+    "InvalidInput",
+    "ExecutionCanceled",
+    "ExecutionTimeout"
+  ],
+  "rows": [
+    {
+      "id": "bell",
+      "status": "verified",
+      "report": {
+        "schema": "quell-stage7a-conversion-v1",
+        "source_format": "quell-0.10.0",
+        "target_format": "openqasm-3",
+        "compiler": "quell-compiler-v1",
+        "source_hash": "sha256:69198ccd34f1eec86d850c0397075a9660b5cac6bebf139c366351bfc09f9567",
+        "output_hash": "sha256:920e9c630c2cb333a4ae2e008b168f81728e0c1e626a23601a76de9df3e261cb",
+        "qasm": "OPENQASM 3;\ninclude \"stdgates.inc\";\nqubit[2] q;\nbit[2] c;\n\nh q[0];\ncx q[0], q[1];\n",
+        "steps": [
+          "parse_check",
+          "check_stage7a_capabilities",
+          "export_openqasm3_no_optimization",
+          "verify_ir_round_trip"
+        ],
+        "wire_mapping": [
+          0,
+          1
+        ],
+        "classical_mapping": [
+          0,
+          1
+        ],
+        "features": {
+          "CNOT": "preserved",
+          "H": "preserved"
+        },
+        "verification": "not_run",
+        "ir_verification": {
+          "status": "PROVEN",
+          "method": "canonical-identity",
+          "original_ir": "sha256:fea6a428651aa0e88b043aed4cb73e3acfa0921a70baf3463d806748644b838a",
+          "candidate_ir": "sha256:fea6a428651aa0e88b043aed4cb73e3acfa0921a70baf3463d806748644b838a",
+          "tolerance": 1e-12,
+          "maximum_error": 0,
+          "basis_inputs": 0,
+          "assumptions": [
+            "identical checked bound static quantum IR; reflexive identity, no numerical proof claim"
+          ]
+        },
+        "identity": {
+          "binary_hash": "sha256:e54eeb687f210a22b15e6d27dc1d27e7d0228808432e3337235da4507b6a8354",
+          "dependencies": [
+            "github.com/magnobit/quell@v1.1.10-0.20261012131324-70fb0295a4cd+dirty",
+            "github.com/spf13/cobra@v1.10.2#h1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=",
+            "github.com/spf13/pflag@v1.0.9#h1:9exaQaMOCwffKiiiYk6/BndUBv+iRViNW+4lEMi0PvY=",
+            "go=go1.26.11",
+            "gopkg.in/yaml.v3@v3.0.1#h1:fxVm/GzAzEWqLHuvctI91KS9hhNmmWOoWu0XTYJS7CA="
+          ]
+        },
+        "replay_id": "sha256:82da957d1cff3bfccb336c1da1447ea056c2ef69e29b855305c7f2b692f1e5b4",
+        "exporter_ns": 73554
+      },
+      "reference": {
+        "method": "independent_reference_unitary",
+        "max_error": 0.0
+      },
+      "counts": {
+        "00": 2025,
+        "11": 2071
+      },
+      "joint_readout_counts": {
+        "00/00": 2025,
+        "11/11": 2071
+      },
+      "seed": "9007199254740993",
+      "runtime_tv": 0.005615234375
+    },
+    {
+      "id": "ghz",
+      "status": "verified",
+      "report": {
+        "schema": "quell-stage7a-conversion-v1",
+        "source_format": "quell-0.10.0",
+        "target_format": "openqasm-3",
+        "compiler": "quell-compiler-v1",
+        "source_hash": "sha256:43fc0cc07317bc541827749220c23276becadbc1ecc93a0f4dbcf7b2ca842df6",
+        "output_hash": "sha256:ddfe5ca5fbf7e3dcc7e8194ecc8e59a97cce2471c996388d6e4e5cf46609ad04",
+        "qasm": "OPENQASM 3;\ninclude \"stdgates.inc\";\nqubit[3] q;\nbit[3] c;\n\nh q[0];\ncx q[0], q[1];\ncx q[1], q[2];\n",
+        "steps": [
+          "parse_check",
+          "check_stage7a_capabilities",
+          "export_openqasm3_no_optimization",
+          "verify_ir_round_trip"
+        ],
+        "wire_mapping": [
+          0,
+          1,
+          2
+        ],
+        "classical_mapping": [
+          0,
+          1,
+          2
+        ],
+        "features": {
+          "CNOT": "preserved",
+          "H": "preserved"
+        },
+        "verification": "not_run",
+        "ir_verification": {
+          "status": "PROVEN",
+          "method": "canonical-identity",
+          "original_ir": "sha256:4122f1e051253443ca1dc93ca65af6fef75e3d35055adb98d2586c29509670bf",
+          "candidate_ir": "sha256:4122f1e051253443ca1dc93ca65af6fef75e3d35055adb98d2586c29509670bf",
+          "tolerance": 1e-12,
+          "maximum_error": 0,
+          "basis_inputs": 0,
+          "assumptions": [
+            "identical checked bound static quantum IR; reflexive identity, no numerical proof claim"
+          ]
+        },
+        "identity": {
+          "binary_hash": "sha256:e54eeb687f210a22b15e6d27dc1d27e7d0228808432e3337235da4507b6a8354",
+          "dependencies": [
+            "github.com/magnobit/quell@v1.1.10-0.20261012131324-70fb0295a4cd+dirty",
+            "github.com/spf13/cobra@v1.10.2#h1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=",
+            "github.com/spf13/pflag@v1.0.9#h1:9exaQaMOCwffKiiiYk6/BndUBv+iRViNW+4lEMi0PvY=",
+            "go=go1.26.11",
+            "gopkg.in/yaml.v3@v3.0.1#h1:fxVm/GzAzEWqLHuvctI91KS9hhNmmWOoWu0XTYJS7CA="
+          ]
+        },
+        "replay_id": "sha256:930bf4f79ab098f04a68ab32a7fda22b8277b58c7e8f5aec62a0029415a6db28",
+        "exporter_ns": 162792
+      },
+      "reference": {
+        "method": "independent_reference_unitary",
+        "max_error": 0.0
+      },
+      "counts": {
+        "000": 2034,
+        "111": 2062
+      },
+      "joint_readout_counts": {
+        "000/000": 2034,
+        "111/111": 2062
+      },
+      "seed": "9007199254740993",
+      "runtime_tv": 0.00341796875
+    },
+    {
+      "id": "asymmetric",
+      "status": "verified",
+      "report": {
+        "schema": "quell-stage7a-conversion-v1",
+        "source_format": "quell-0.10.0",
+        "target_format": "openqasm-3",
+        "compiler": "quell-compiler-v1",
+        "source_hash": "sha256:30acfd7696b71018c876ae02a456a5670fc3e0fcf237c8c28e1bcf2ae5e645fe",
+        "output_hash": "sha256:5b651f5209163777633c5e53a2e51776fc82ab4c6da05e1488e7f653e1cca04b",
+        "qasm": "OPENQASM 3;\ninclude \"stdgates.inc\";\nqubit[3] q;\nbit[3] c;\n\nx q[2];\nh q[0];\ncx q[0], q[1];\n",
+        "steps": [
+          "parse_check",
+          "check_stage7a_capabilities",
+          "export_openqasm3_no_optimization",
+          "verify_ir_round_trip"
+        ],
+        "wire_mapping": [
+          0,
+          1,
+          2
+        ],
+        "classical_mapping": [
+          0,
+          1,
+          2
+        ],
+        "features": {
+          "CNOT": "preserved",
+          "H": "preserved",
+          "X": "preserved"
+        },
+        "verification": "not_run",
+        "ir_verification": {
+          "status": "PROVEN",
+          "method": "canonical-identity",
+          "original_ir": "sha256:5ee3d6da7e6a8ef4e8a8babfd0084fb1c76f8d2396e1484f6043db3d751245ac",
+          "candidate_ir": "sha256:5ee3d6da7e6a8ef4e8a8babfd0084fb1c76f8d2396e1484f6043db3d751245ac",
+          "tolerance": 1e-12,
+          "maximum_error": 0,
+          "basis_inputs": 0,
+          "assumptions": [
+            "identical checked bound static quantum IR; reflexive identity, no numerical proof claim"
+          ]
+        },
+        "identity": {
+          "binary_hash": "sha256:e54eeb687f210a22b15e6d27dc1d27e7d0228808432e3337235da4507b6a8354",
+          "dependencies": [
+            "github.com/magnobit/quell@v1.1.10-0.20261012131324-70fb0295a4cd+dirty",
+            "github.com/spf13/cobra@v1.10.2#h1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=",
+            "github.com/spf13/pflag@v1.0.9#h1:9exaQaMOCwffKiiiYk6/BndUBv+iRViNW+4lEMi0PvY=",
+            "go=go1.26.11",
+            "gopkg.in/yaml.v3@v3.0.1#h1:fxVm/GzAzEWqLHuvctI91KS9hhNmmWOoWu0XTYJS7CA="
+          ]
+        },
+        "replay_id": "sha256:662fa2a3b4e4ee245b77b7a5a3634b885c483422ce186b04f26d1b6fa0777cf1",
+        "exporter_ns": 24673
+      },
+      "reference": {
+        "method": "independent_reference_unitary",
+        "max_error": 0.0
+      },
+      "counts": {
+        "100": 2034,
+        "111": 2062
+      },
+      "joint_readout_counts": {
+        "100/100": 2034,
+        "111/111": 2062
+      },
+      "seed": "9007199254740993",
+      "runtime_tv": 0.00341796875
+    },
+    {
+      "id": "rotations",
+      "status": "verified",
+      "report": {
+        "schema": "quell-stage7a-conversion-v1",
+        "source_format": "quell-0.10.0",
+        "target_format": "openqasm-3",
+        "compiler": "quell-compiler-v1",
+        "source_hash": "sha256:309ec28d5cb771491ddbd8e7e292b41c0b1693738dfb75c033a2efd33bce3f4a",
+        "output_hash": "sha256:451a54ebee386c26b0ec45abc8c3893e602342de74e06ad48826b123b336dfbf",
+        "qasm": "OPENQASM 3;\ninclude \"stdgates.inc\";\nqubit[2] q;\nbit[2] c;\n\nrx(0.37) q[0];\nry(-0.41) q[1];\nrz(0.93) q[0];\n",
+        "steps": [
+          "parse_check",
+          "check_stage7a_capabilities",
+          "bind_radians",
+          "export_openqasm3_no_optimization",
+          "verify_ir_round_trip"
+        ],
+        "wire_mapping": [
+          0,
+          1
+        ],
+        "classical_mapping": [
+          0,
+          1
+        ],
+        "bindings": {
+          "a": 0.37,
+          "b": -0.41,
+          "g": 0.93
+        },
+        "features": {
+          "RX": "preserved",
+          "RY": "preserved",
+          "RZ": "preserved",
+          "symbolic_parameters": "lowered"
+        },
+        "verification": "not_run",
+        "ir_verification": {
+          "status": "PROVEN",
+          "method": "canonical-identity",
+          "original_ir": "sha256:0a3900f0511f512f146ef1bf51edc18486703d049163587d1a3688a8fe59dc94",
+          "candidate_ir": "sha256:0a3900f0511f512f146ef1bf51edc18486703d049163587d1a3688a8fe59dc94",
+          "tolerance": 1e-12,
+          "maximum_error": 0,
+          "basis_inputs": 0,
+          "assumptions": [
+            "identical checked bound static quantum IR; reflexive identity, no numerical proof claim"
+          ]
+        },
+        "identity": {
+          "binary_hash": "sha256:e54eeb687f210a22b15e6d27dc1d27e7d0228808432e3337235da4507b6a8354",
+          "dependencies": [
+            "github.com/magnobit/quell@v1.1.10-0.20261012131324-70fb0295a4cd+dirty",
+            "github.com/spf13/cobra@v1.10.2#h1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=",
+            "github.com/spf13/pflag@v1.0.9#h1:9exaQaMOCwffKiiiYk6/BndUBv+iRViNW+4lEMi0PvY=",
+            "go=go1.26.11",
+            "gopkg.in/yaml.v3@v3.0.1#h1:fxVm/GzAzEWqLHuvctI91KS9hhNmmWOoWu0XTYJS7CA="
+          ]
+        },
+        "replay_id": "sha256:b3798d61b7d84f88c0e19278213dd40dbcefb8068af63b07889a63d30d2407a5",
+        "exporter_ns": 21782
+      },
+      "reference": {
+        "method": "independent_reference_unitary",
+        "max_error": 0.0
+      },
+      "counts": {
+        "00": 3784,
+        "01": 143,
+        "10": 163,
+        "11": 6
+      },
+      "joint_readout_counts": {
+        "00/00": 3784,
+        "01/01": 143,
+        "10/10": 163,
+        "11/11": 6
+      },
+      "seed": "9007199254740993",
+      "runtime_tv": 0.0025406259280172034
+    },
+    {
+      "id": "destinations",
+      "status": "verified",
+      "report": {
+        "schema": "quell-stage7a-conversion-v1",
+        "source_format": "quell-0.10.0",
+        "target_format": "openqasm-3",
+        "compiler": "quell-compiler-v1",
+        "source_hash": "sha256:9091218ab547fd8583ce524348f1f6c36ae12868c1669de9c719d5087bf8de79",
+        "output_hash": "sha256:2fcc68ca3c4b5ca751c89e3f17d7339566b68a45d1b6690cf64f5157c2c0037f",
+        "qasm": "OPENQASM 3;\ninclude \"stdgates.inc\";\nqubit[2] q;\nbit[2] c;\n\nc[1] = measure q[0];\nc[0] = measure q[1];\n",
+        "steps": [
+          "parse_check",
+          "check_stage7a_capabilities",
+          "export_openqasm3_no_optimization"
+        ],
+        "wire_mapping": [
+          0,
+          1
+        ],
+        "classical_mapping": [
+          0,
+          1
+        ],
+        "features": {
+          "MEASURE": "preserved"
+        },
+        "verification": "not_run",
+        "identity": {
+          "binary_hash": "sha256:e54eeb687f210a22b15e6d27dc1d27e7d0228808432e3337235da4507b6a8354",
+          "dependencies": [
+            "github.com/magnobit/quell@v1.1.10-0.20261012131324-70fb0295a4cd+dirty",
+            "github.com/spf13/cobra@v1.10.2#h1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=",
+            "github.com/spf13/pflag@v1.0.9#h1:9exaQaMOCwffKiiiYk6/BndUBv+iRViNW+4lEMi0PvY=",
+            "go=go1.26.11",
+            "gopkg.in/yaml.v3@v3.0.1#h1:fxVm/GzAzEWqLHuvctI91KS9hhNmmWOoWu0XTYJS7CA="
+          ]
+        },
+        "replay_id": "sha256:3512ac7da1c7481144a3899009fb3a380a090da4dbd75c29aa4e1995371280be",
+        "exporter_ns": 67565
+      },
+      "reference": {
+        "method": "product_basis_instrument",
+        "inputs": 16,
+        "max_error": 0.0,
+        "max_trace_error": 4.440892098500626e-16,
+        "max_negativity": 0.0
+      },
+      "counts": {
+        "00": 4096
+      },
+      "joint_readout_counts": {
+        "00/00": 4096
+      },
+      "seed": "9007199254740993",
+      "runtime_tv": 0.0
+    },
+    {
+      "id": "reset_separable",
+      "status": "verified",
+      "report": {
+        "schema": "quell-stage7a-conversion-v1",
+        "source_format": "quell-0.10.0",
+        "target_format": "openqasm-3",
+        "compiler": "quell-compiler-v1",
+        "source_hash": "sha256:81c38a11285999e666c36c2bb6e73de3651d44dfccb9d127f257937e41bdf6ab",
+        "output_hash": "sha256:c784b2a18bfc814be6ff087b1e6132e05f100cd03b7af9cf43c596d4d78d6b27",
+        "qasm": "OPENQASM 3;\ninclude \"stdgates.inc\";\nqubit[1] q;\nbit[1] c;\n\nh q[0];\nreset q[0];\n",
+        "steps": [
+          "parse_check",
+          "check_stage7a_capabilities",
+          "export_openqasm3_no_optimization"
+        ],
+        "wire_mapping": [
+          0
+        ],
+        "classical_mapping": [
+          0
+        ],
+        "features": {
+          "H": "preserved",
+          "RESET": "preserved"
+        },
+        "verification": "not_run",
+        "identity": {
+          "binary_hash": "sha256:e54eeb687f210a22b15e6d27dc1d27e7d0228808432e3337235da4507b6a8354",
+          "dependencies": [
+            "github.com/magnobit/quell@v1.1.10-0.20261012131324-70fb0295a4cd+dirty",
+            "github.com/spf13/cobra@v1.10.2#h1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=",
+            "github.com/spf13/pflag@v1.0.9#h1:9exaQaMOCwffKiiiYk6/BndUBv+iRViNW+4lEMi0PvY=",
+            "go=go1.26.11",
+            "gopkg.in/yaml.v3@v3.0.1#h1:fxVm/GzAzEWqLHuvctI91KS9hhNmmWOoWu0XTYJS7CA="
+          ]
+        },
+        "replay_id": "sha256:10f1019b0f373b9ffc70d6dfc48ead2ae3803350522cf20ff97420787409ca88",
+        "exporter_ns": 64853
+      },
+      "reference": {
+        "method": "product_basis_instrument",
+        "inputs": 4,
+        "max_error": 2.220446049250313e-16,
+        "max_trace_error": 3.3306690738754696e-16,
+        "max_negativity": 0.0
+      },
+      "counts": {
+        "0": 4096
+      },
+      "joint_readout_counts": {
+        "0/0": 4096
+      },
+      "seed": "9007199254740993",
+      "runtime_tv": 1.1102230246251565e-16
+    },
+    {
+      "id": "reset_entangled",
+      "status": "verified",
+      "report": {
+        "schema": "quell-stage7a-conversion-v1",
+        "source_format": "quell-0.10.0",
+        "target_format": "openqasm-3",
+        "compiler": "quell-compiler-v1",
+        "source_hash": "sha256:a17c8214faa550a1a8d8bd730b0688a7743e0f56de72101434461dd5ed5cc891",
+        "output_hash": "sha256:e4998671747771bf8ea58608b0a06119fb7f59e68169a72d8016da015c463886",
+        "qasm": "OPENQASM 3;\ninclude \"stdgates.inc\";\nqubit[2] q;\nbit[2] c;\n\nh q[0];\ncx q[0], q[1];\nreset q[0];\nh q[1];\n",
+        "steps": [
+          "parse_check",
+          "check_stage7a_capabilities",
+          "export_openqasm3_no_optimization"
+        ],
+        "wire_mapping": [
+          0,
+          1
+        ],
+        "classical_mapping": [
+          0,
+          1
+        ],
+        "features": {
+          "CNOT": "preserved",
+          "H": "preserved",
+          "RESET": "preserved"
+        },
+        "verification": "not_run",
+        "identity": {
+          "binary_hash": "sha256:e54eeb687f210a22b15e6d27dc1d27e7d0228808432e3337235da4507b6a8354",
+          "dependencies": [
+            "github.com/magnobit/quell@v1.1.10-0.20261012131324-70fb0295a4cd+dirty",
+            "github.com/spf13/cobra@v1.10.2#h1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=",
+            "github.com/spf13/pflag@v1.0.9#h1:9exaQaMOCwffKiiiYk6/BndUBv+iRViNW+4lEMi0PvY=",
+            "go=go1.26.11",
+            "gopkg.in/yaml.v3@v3.0.1#h1:fxVm/GzAzEWqLHuvctI91KS9hhNmmWOoWu0XTYJS7CA="
+          ]
+        },
+        "replay_id": "sha256:327c6d627a259a7972318b6752ad0190e1222ecb7275da093a2ba712cbd14c21",
+        "exporter_ns": 22226
+      },
+      "reference": {
+        "method": "product_basis_instrument",
+        "inputs": 16,
+        "max_error": 1.6653345369377348e-16,
+        "max_trace_error": 7.771561172376096e-16,
+        "max_negativity": 0.0
+      },
+      "counts": {
+        "00": 2053,
+        "10": 2043
+      },
+      "joint_readout_counts": {
+        "00/00": 2053,
+        "10/10": 2043
+      },
+      "seed": "9007199254740993",
+      "runtime_tv": 0.001220703125
+    },
+    {
+      "id": "feed_forward",
+      "status": "verified",
+      "report": {
+        "schema": "quell-stage7a-conversion-v1",
+        "source_format": "quell-0.10.0",
+        "target_format": "openqasm-3",
+        "compiler": "quell-compiler-v1",
+        "source_hash": "sha256:e899af9c925999c5c38aca1f784e25f733cedbfb231d1736e93103d8344d50c5",
+        "output_hash": "sha256:1d844118a58ac40f6c59ad98e8fbd8ff096fe9d220e6c1faab1f18b0460974bd",
+        "qasm": "OPENQASM 3;\ninclude \"stdgates.inc\";\nqubit[2] q;\nbit[2] c;\n\nh q[0];\nc[1] = measure q[0];\nif (c[1] == true) { x q[1]; }\n",
+        "steps": [
+          "parse_check",
+          "check_stage7a_capabilities",
+          "export_openqasm3_no_optimization"
+        ],
+        "wire_mapping": [
+          0,
+          1
+        ],
+        "classical_mapping": [
+          0,
+          1
+        ],
+        "features": {
+          "H": "preserved",
+          "IF": "preserved",
+          "MEASURE": "preserved",
+          "X": "preserved",
+          "bit_condition_literal": "lowered"
+        },
+        "verification": "not_run",
+        "identity": {
+          "binary_hash": "sha256:e54eeb687f210a22b15e6d27dc1d27e7d0228808432e3337235da4507b6a8354",
+          "dependencies": [
+            "github.com/magnobit/quell@v1.1.10-0.20261012131324-70fb0295a4cd+dirty",
+            "github.com/spf13/cobra@v1.10.2#h1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=",
+            "github.com/spf13/pflag@v1.0.9#h1:9exaQaMOCwffKiiiYk6/BndUBv+iRViNW+4lEMi0PvY=",
+            "go=go1.26.11",
+            "gopkg.in/yaml.v3@v3.0.1#h1:fxVm/GzAzEWqLHuvctI91KS9hhNmmWOoWu0XTYJS7CA="
+          ]
+        },
+        "replay_id": "sha256:5ba25a31c7dcf78db5babf7473fa73b8a2eda7add92e8ed7827021f8588c8382",
+        "exporter_ns": 18351
+      },
+      "reference": {
+        "method": "product_basis_instrument",
+        "inputs": 16,
+        "max_error": 1.1102230246251565e-16,
+        "max_trace_error": 6.661338147750939e-16,
+        "max_negativity": 0.0
+      },
+      "counts": {
+        "00": 2052,
+        "11": 2044
+      },
+      "joint_readout_counts": {
+        "00/00": 2052,
+        "11/10": 2044
+      },
+      "seed": "9007199254740993",
+      "runtime_tv": 0.0009765625
+    },
+    {
+      "id": "bounded_while",
+      "status": "expected_rejection",
+      "diagnostic": {
+        "category": "unsupported_operation",
+        "message": "WHILE is outside the Stage 7A conversion subset",
+        "line": 1,
+        "end_line": 1
+      }
+    },
+    {
+      "id": "assertion",
+      "status": "expected_rejection",
+      "diagnostic": {
+        "category": "unsupported_operation",
+        "message": "ASSERT is outside the Stage 7A conversion subset",
+        "line": 2,
+        "end_line": 2
+      }
+    },
+    {
+      "id": "unbound",
+      "status": "expected_rejection",
+      "diagnostic": {
+        "category": "parameter_binding",
+        "message": "parameter \"a\" requires a finite binding"
+      }
+    }
+  ],
+  "samples": [
+    {
+      "cold_python_ns": 116351436,
+      "validate_cli_roundtrip_ns": 8376268,
+      "warm_client_run_ns": 9511807,
+      "core_run_ns": 329304,
+      "convert_roundtrip_ns": 31154865,
+      "exporter_ns": 40195,
+      "qiskit_import_ns": 10873172,
+      "qiskit_verify_ns": 1165815,
+      "convert_verify_workflow_ns": 43193852,
+      "python_peak_rss_bytes": 109121536
+    },
+    {
+      "cold_python_ns": 115272234,
+      "validate_cli_roundtrip_ns": 9612269,
+      "warm_client_run_ns": 6571068,
+      "core_run_ns": 183875,
+      "convert_roundtrip_ns": 37271710,
+      "exporter_ns": 44940,
+      "qiskit_import_ns": 10711136,
+      "qiskit_verify_ns": 884571,
+      "convert_verify_workflow_ns": 48867417,
+      "python_peak_rss_bytes": 109121536
+    },
+    {
+      "cold_python_ns": 115058126,
+      "validate_cli_roundtrip_ns": 6218327,
+      "warm_client_run_ns": 8381087,
+      "core_run_ns": 152914,
+      "convert_roundtrip_ns": 47967102,
+      "exporter_ns": 40475,
+      "qiskit_import_ns": 8697673,
+      "qiskit_verify_ns": 641936,
+      "convert_verify_workflow_ns": 57306711,
+      "python_peak_rss_bytes": 109121536
+    },
+    {
+      "cold_python_ns": 115090686,
+      "validate_cli_roundtrip_ns": 5617397,
+      "warm_client_run_ns": 6587413,
+      "core_run_ns": 153220,
+      "convert_roundtrip_ns": 28855389,
+      "exporter_ns": 105723,
+      "qiskit_import_ns": 8731171,
+      "qiskit_verify_ns": 690470,
+      "convert_verify_workflow_ns": 38277030,
+      "python_peak_rss_bytes": 109121536
+    },
+    {
+      "cold_python_ns": 115198801,
+      "validate_cli_roundtrip_ns": 5833795,
+      "warm_client_run_ns": 9442101,
+      "core_run_ns": 163640,
+      "convert_roundtrip_ns": 36631885,
+      "exporter_ns": 33193,
+      "qiskit_import_ns": 16914539,
+      "qiskit_verify_ns": 1753107,
+      "convert_verify_workflow_ns": 55299531,
+      "python_peak_rss_bytes": 109121536
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "schema": "quell-stage7a-fixtures-v1",
+  "cases": [
+    {"id":"bell","qubits":2,"source":"H 0\nCNOT 0 1\n","reference":[["h",0],["cx",0,1]]},
+    {"id":"ghz","qubits":3,"source":"H 0\nCNOT 0 1\nCNOT 1 2\n","reference":[["h",0],["cx",0,1],["cx",1,2]]},
+    {"id":"asymmetric","qubits":3,"source":"X 2\nH 0\nCNOT 0 1\n","reference":[["x",2],["h",0],["cx",0,1]]},
+    {"id":"rotations","qubits":2,"source":"PARAM a\nPARAM b\nPARAM g\nRX a 0\nRY b 1\nRZ g 0\n","bindings":{"a":0.37,"b":-0.41,"g":0.93},"reference":[["rx",0.37,0],["ry",-0.41,1],["rz",0.93,0]]},
+    {"id":"destinations","qubits":2,"source":"MEASURE 0 1 -> c[1] c[0]\n","reference":[["measure",0,1],["measure",1,0]],"instrument":true},
+    {"id":"reset_separable","qubits":1,"source":"H 0\nRESET 0\n","reference":[["h",0],["reset",0]],"instrument":true},
+    {"id":"reset_entangled","qubits":2,"source":"H 0\nCNOT 0 1\nRESET 0\nH 1\n","reference":[["h",0],["cx",0,1],["reset",0],["h",1]],"instrument":true},
+    {"id":"feed_forward","qubits":2,"source":"H 0\nMEASURE 0 -> c[1]\nIF c[1]==1 X 1\n","reference":[["h",0],["measure",0,1],["if_x",1,1]],"instrument":true},
+    {"id":"bounded_while","source":"WHILE c[0]==0 MAX 2 {\nX 0\n}\n","reject":"unsupported_operation"},
+    {"id":"assertion","source":"X 0\nASSERT c[0]==0\n","reject":"unsupported_operation"},
+    {"id":"unbound","source":"PARAM a\nRX a 0\n","reject":"parameter_binding"}
+  ]
+}

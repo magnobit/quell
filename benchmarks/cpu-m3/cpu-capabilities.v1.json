@@ -1,0 +1,38 @@
+{
+  "schema": "quell-cpu-capabilities-v1",
+  "status": "local-engineering-qualified",
+  "binary": {
+    "platform": "linux/amd64",
+    "sha256": "258833dc3368620cb17f815d4c2bd3100cc32c636317383e4c6269b176d93a62",
+    "source_head": "70fb0295a4cd6d6a2166ad1765bd9facafb57782",
+    "dirty_build": true,
+    "go": "go1.26.11",
+    "cli_version": "0.0.9"
+  },
+  "compatibility": {
+    "language": "0.10.0",
+    "ir": "quell-ir-v1",
+    "compiler": "quell-compiler-v1",
+    "portable_plan": "quell-portable-plan-v1",
+    "sdk": "quell-sdk-v1",
+    "conversion_report": "quell-stage7a-conversion-v1"
+  },
+  "engine": "local-statevector",
+  "target": "go-statevector",
+  "precision": "complex128",
+  "portable_ceilings": {"qubits": 24, "shots": 100000, "default_workspace_budget_bytes": "268435456"},
+  "sdk_ceilings": {"qubits": 16, "shots": 10000, "request_bytes": 1048576, "source_bytes": 65536, "deadline_ms": 120000},
+  "observed_method_field": "execution_method",
+  "methods": [
+    {"id": "statevector-static", "output": ["quantum_counts", "probabilities"], "requires_no_classical_capture": true},
+    {"id": "statevector-trajectory", "output": ["quantum_counts", "classical_and_joint_counts_when_requested"], "recheck_dynamic_support": true},
+    {"id": "statevector-terminal-prefix-reuse", "min_qubits": 8, "max_qubits": 16, "min_shots": 4, "min_prefix_gates": 2,
+     "max_immutable_prefix_bytes": "1048576", "requires_classical_capture": true, "requires_no_effective_noise": true,
+     "requires_single_terminal_measurement": true, "requires_flat_supported_unitary_prefix": true,
+     "output": ["quantum_counts", "classical_counts", "joint_counts"]}
+  ],
+  "capability_check": "portable.Check",
+  "cancellation": "cooperative-core-and-owned-sdk-child",
+  "seed_encoding_at_c1_boundary": "canonical-signed-int64-decimal-string",
+  "metering": {"wall_time": "observed", "workspace_bytes": "estimate", "simulator_exclusive_peak_rss": "unknown", "billing_grade_cpu": "unsupported"}
+}

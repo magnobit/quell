@@ -1,0 +1,1416 @@
+{
+  "schema": "quell-s6f-acceptance-v1",
+  "raw_evidence": "%TEMP%\\quell-s6f-20261120",
+  "tests": {
+    "core-unit-final": {
+      "run": 1048,
+      "output": 2304,
+      "pass": 1046,
+      "skip": 2
+    },
+    "core-race-final": {
+      "run": 1048,
+      "output": 2304,
+      "pass": 1046,
+      "skip": 2
+    },
+    "wrapper-unit": {
+      "run": 1,
+      "output": 2,
+      "pass": 1
+    },
+    "wrapper-race": {
+      "run": 1,
+      "output": 2,
+      "pass": 1
+    }
+  },
+  "frontend": {
+    "passed": 77,
+    "failed": 0,
+    "files": 27
+  },
+  "browser": [
+    {
+      "width": 390,
+      "physicalQubits": 102,
+      "syndromeCycles": 28,
+      "durationNS": 28000,
+      "tDepth": 1,
+      "replay": true,
+      "unknownDistance": true,
+      "invalidDistance": true,
+      "keyboardFocus": true,
+      "selectedAxeViolations": 0
+    },
+    {
+      "width": 1440,
+      "physicalQubits": 102,
+      "syndromeCycles": 28,
+      "durationNS": 28000,
+      "tDepth": 1,
+      "replay": true,
+      "unknownDistance": true,
+      "invalidDistance": true,
+      "keyboardFocus": true,
+      "selectedAxeViolations": 0
+    }
+  ],
+  "git": {
+    "quell": {
+      "index": "f48769c3b446101605c9f98c1f451549801aab92",
+      "head": "70fb0295a4cd6d6a2166ad1765bd9facafb57782",
+      "status": [
+        "M  README.md",
+        "M  SECURITY.md",
+        "MM analysis/analysis.go",
+        "AM analysis/batch.go",
+        "A  analysis/controlled_diff_test.go",
+        "AM analysis/diff.go",
+        "A  analysis/diff_test.go",
+        "A  analysis/group.go",
+        "A  analysis/reverse_bench_test.go",
+        "A  analysis/stage2_batch_test.go",
+        "A  benchmarks/results/20261114T073651.457382800Z.json",
+        "A  benchmarks/results/20261114T073712.640915700Z.json",
+        "A  benchmarks/results/latest.json",
+        "AM capabilities.yaml",
+        "MM cmd/quell/analysiscmd.go",
+        "AM cmd/quell/benchcmd.go",
+        "A  cmd/quell/capabilities.go",
+        "MM cmd/quell/compile.go",
+        "A  cmd/quell/devices.go",
+        " M cmd/quell/fmt.go",
+        "M  cmd/quell/inspect.go",
+        " M cmd/quell/lspcmd.go",
+        "MM cmd/quell/main.go",
+        "A  cmd/quell/mvp_acceptance_test.go",
+        " M cmd/quell/pkgcmd.go",
+        "MM cmd/quell/root.go",
+        " M cmd/quell/run.go",
+        "MM cmd/quell/serve.go",
+        "MM cmd/quell/simulatecmd.go",
+        "A  cmd/quell/stage2api.go",
+        "A  cmd/quell/stage2cmd.go",
+        "A  cmd/quell/versioncmd.go",
+        "AM compile/artifact_cache.go",
+        "A  compile/artifact_cache_test.go",
+        "A  compile/capabilities_test.go",
+        "MM compile/compile.go",
+        "AM compile/features.go",
+        " M compile/identity.go",
+        " M compile/options_test.go",
+        "A  compile/routing_test.go",
+        " M compile/verifyopt.go",
+        " M compile/verifyopt_test.go",
+        "AM device/device.go",
+        "A  device/device_test.go",
+        "AM docs/QUELL_MVP_RC.md",
+        "A  docs/QUELL_OPEN_CORE_RECOMMENDATION.md",
+        "AM docs/QUELL_STAGE2_BASELINE.md",
+        "A  docs/QUELL_STAGE2_CLOSURE.md",
+        "A  docs/QUELL_STAGE2_FINAL_ACCEPTANCE.md",
+        "AM docs/QUELL_STAGE2_IMPLEMENTATION.md",
+        "AM docs/mvp-acceptance.ps1",
+        "A  format/examples_test.go",
+        " M format/format.go",
+        "A  internal/bench/harness.go",
+        "A  internal/bench/harness_test.go",
+        "AM internal/bench/qiskit_suite.py",
+        "AM internal/bench/sentinel.go",
+        "A  internal/bench/sentinel_test.go",
+        "AM internal/bench/suite.go",
+        "A  internal/bench/variational_test.go",
+        "A  internal/bench/workloads.go",
+        " M internal/check/array.go",
+        " M internal/check/check.go",
+        " M internal/check/check_flow.go",
+        " M internal/check/check_fn.go",
+        " M internal/check/check_if.go",
+        " M internal/cudaq/emit.go",
+        "AM internal/cudaq/gpu.go",
+        "A  internal/cudaq/gpu_test.go",
+        "MM internal/cudaq/probe.go",
+        "AM internal/engine/decide.go",
+        "A  internal/engine/decide_test.go",
+        " M internal/engine/engine.go",
+        " M internal/engine/external.go",
+        " M internal/engine/stabilizer.go",
+        "A  internal/optimizer/directed_test.go",
+        "A  internal/optimizer/explain.go",
+        "A  internal/optimizer/explain_test.go",
+        "AM internal/optimizer/levels.go",
+        "A  internal/optimizer/levels_test.go",
+        "A  internal/optimizer/report.go",
+        "MM internal/optimizer/route.go",
+        "AM internal/optimizer/route_lookahead.go",
+        "A  internal/optimizer/route_lookahead_test.go",
+        "AM internal/optimizer/route_sabre.go",
+        "A  internal/optimizer/route_sabre_test.go",
+        "AM internal/optimizer/routing.go",
+        "M  internal/optimizer/target.go",
+        " M internal/parser/array.go",
+        " M internal/parser/expr.go",
+        " M internal/parser/fn.go",
+        " M internal/parser/if.go",
+        " M internal/parser/ifstmt.go",
+        " M internal/parser/imports.go",
+        " M internal/parser/loop.go",
+        " M internal/parser/parser.go",
+        " M internal/parser/quantum.go",
+        "M  internal/provenance/chain.go",
+        "M  internal/provenance/chain_test.go",
+        "M  internal/provenance/record.go",
+        "M  internal/topology/topology.go",
+        " M lsp/features_test.go",
+        " M lsp/lsp.go",
+        " M lsp/packages.go",
+        " M lsp/packages_test.go",
+        " M pkgmgr/lock.go",
+        " M pkgmgr/pkgmgr.go",
+        " M pkgmgr/sync.go",
+        "AM simulate/adjoint.go",
+        "A  simulate/cache.go",
+        " M simulate/expect.go",
+        "MM simulate/noise.go",
+        "A  simulate/phaseflip_test.go",
+        "AM simulate/prepared.go",
+        "A  simulate/prepared_test.go",
+        "A  simulate/resources.go",
+        "AM simulate/reverse_adjoint.go",
+        "A  simulate/sample_test.go",
+        "A  simulate/sampling_bench_test.go",
+        "A  simulate/seed_test.go",
+        "MM simulate/simulate.go",
+        "A  simulate/sweep.go",
+        "?? .github/workflows/stage3-archive.yml",
+        "?? analysis/cancel_test.go",
+        "?? assurance/",
+        "?? benchmarks/results/20261114T050903.000000000Z.json",
+        "?? benchmarks/results/20261114T055315.483701100Z.json",
+        "?? benchmarks/results/20261114T055347.332337400Z.json",
+        "?? benchmarks/results/20261114T073256.374025100Z.json",
+        "?? benchmarks/results/20261114T073436.796933000Z.json",
+        "?? benchmarks/results/20261114T073526.741960800Z.json",
+        "?? benchmarks/stage4/",
+        "?? benchmarks/stage5/",
+        "?? benchmarks/stage6/",
+        "?? cmd/quell/assurance.go",
+        "?? cmd/quell/assurance_test.go",
+        "?? cmd/quell/portable.go",
+        "?? cmd/quell/portable_http.go",
+        "?? cmd/quell/portable_http_test.go",
+        "?? cmd/quell/project.go",
+        "?? cmd/quell/project_test.go",
+        "?? cmd/quell/qec.go",
+        "?? cmd/quell/qec_test.go",
+        "?? compile/cancel_test.go",
+        "?? device/reset_capability_test.go",
+        "?? docs/QUELL_ARCHITECTURE_CURRENT.md",
+        "?? docs/QUELL_ARCHITECTURE_TARGET.md",
+        "?? docs/QUELL_BENCHMARK_PLAN.md",
+        "?? docs/QUELL_CAPABILITY_MATRIX.md",
+        "?? docs/QUELL_COMPILER_EXTENSION_ADR.md",
+        "?? docs/QUELL_DOCUMENTATION_GAPS.md",
+        "?? docs/QUELL_HYBRID_CPU_GPU_QPU_ADR.md",
+        "?? docs/QUELL_LOGICAL_QEC_ROADMAP.md",
+        "?? docs/QUELL_NEXT_IMPLEMENTATION_PLAN.md",
+        "?? docs/QUELL_P25_EXECUTION.md",
+        "?? docs/QUELL_P2_IMPLEMENTATION_STATUS.md",
+        "?? docs/QUELL_P2_NEXT_EXECUTION.md",
+        "?? docs/QUELL_PUBLIC_REPO_AUDIT.md",
+        "?? docs/QUELL_REPRODUCIBILITY_ADR.md",
+        "?? docs/QUELL_STAGE3_FINAL_ACCEPTANCE.md",
+        "?? docs/QUELL_STAGE3_FINAL_CLOSURE.md",
+        "?? docs/QUELL_STAGE3_FINAL_REPORT.md",
+        "?? docs/QUELL_STAGE3_INSTALL.md",
+        "?? docs/QUELL_STAGE4_IMPLEMENTATION.md",
+        "?? docs/QUELL_STAGE5_ARCHITECTURE.md",
+        "?? docs/QUELL_STAGE5_BENCHMARKS.md",
+        "?? docs/QUELL_STAGE5_FINAL_ACCEPTANCE.md",
+        "?? docs/QUELL_STAGE5_IMPLEMENTATION.md",
+        "?? docs/QUELL_STAGE6_ARCHITECTURE.md",
+        "?? docs/QUELL_STAGE6_FINAL_ACCEPTANCE.md",
+        "?? docs/QUELL_STAGE6_IMPLEMENTATION.md",
+        "?? docs/QUELL_STAGE6_RESOURCE_ESTIMATION.md",
+        "?? docs/QUELL_TARGET_PROFILE_ADR.md",
+        "?? editors/",
+        "?? examples/apps/",
+        "?? examples/qec/",
+        "?? internal/bench/assurance_test.go",
+        "?? internal/bench/measurement.go",
+        "?? internal/bench/portable.go",
+        "?? internal/bench/single.go",
+        "?? internal/bench/transition.go",
+        "?? internal/bench/transition_test.go",
+        "?? internal/check/symbols.go",
+        "?? internal/cudaq/__pycache__/",
+        "?? internal/cudaq/cpu.go",
+        "?? internal/cudaq/cpu_test.go",
+        "?? internal/cudaq/identity.py",
+        "?? internal/cudaq/identity_test.py",
+        "?? internal/engine/__pycache__/",
+        "?? internal/engine/cancel_test.go",
+        "?? internal/engine/contract.go",
+        "?? internal/engine/cpu.go",
+        "?? internal/engine/cpu.py",
+        "?? internal/engine/cuquantum.go",
+        "?? internal/engine/cuquantum.py",
+        "?? internal/engine/cuquantum_numeric_test.py",
+        "?? internal/engine/cuquantum_test.go",
+        "?? internal/engine/environment.go",
+        "?? internal/engine/instrument.go",
+        "?? internal/engine/instrument_test.go",
+        "?? internal/engine/portable.go",
+        "?? internal/engine/python_output_test.go",
+        "?? internal/engine/stabilizer_ir_test.go",
+        "?? internal/engine/stabilizer_phase_test.go",
+        "?? internal/engine/version.go",
+        "?? internal/optimizer/dynamic_routing.go",
+        "?? internal/optimizer/parameter_native_test.go",
+        "?? internal/parser/expression_location.go",
+        "?? internal/parser/expression_location_test.go",
+        "?? lsp/macro_index.go",
+        "?? lsp/macro_index_test.go",
+        "?? lsp/symbols.go",
+        "?? lsp/text_sync.go",
+        "?? pkgmgr/offline_test.go",
+        "?? pkgmgr/restore.go",
+        "?? portable/",
+        "?? qec/",
+        "?? simulate/amplitude_channel_test.go",
+        "?? simulate/kernel_cancel_test.go",
+        "?? simulate/noise_finite_test.go",
+        "?? simulate/sampling_strategy_test.go",
+        "?? tools/"
+      ]
+    },
+    "quell-cli": {
+      "index": "adc8424a01110ffccec4ba54020a63169f81f377",
+      "head": "0ed9ca5b7a63b24a58a53a67cc4c41d68568e71c",
+      "status": [
+        " M README.md",
+        "M  root.go",
+        "M  simulatecmd.go"
+      ]
+    },
+    "qubitlabs-platform": {
+      "index": "6c19725adf7e689c477932611b9dcc4d7864eccb",
+      "head": "0c52e54378a238fd9286a4b8dede744f710066fc",
+      "status": [
+        " M Makefile",
+        " M api/.env.example",
+        " M api/cmd/server/main.go",
+        " M api/internal/admin/handler.go",
+        " M api/internal/admin/roster.go",
+        " M api/internal/auth/handler.go",
+        " M api/internal/auth/handoff.go",
+        " M api/internal/auth/hibernate.go",
+        " M api/internal/auth/pin.go",
+        " M api/internal/auth/security_questions.go",
+        " M api/internal/cloudexec/handler.go",
+        " M api/internal/customquizzes/handler.go",
+        " M api/internal/exercises/handler.go",
+        " M api/internal/quizzes/handler.go",
+        " M public/sitemap.xml",
+        " M scripts/generate-sitemap.test.js",
+        " M src/App.jsx",
+        " M src/chapters/QuellIntro.jsx",
+        " M src/components/Account.jsx",
+        " M src/components/Docs.jsx",
+        " M src/components/Enterprise.jsx",
+        " M src/components/Exercise.jsx",
+        " M src/components/Home.jsx",
+        " M src/components/Learn.jsx",
+        " M src/components/Quiz.jsx",
+        " M src/components/ResetPassword.jsx",
+        " M src/components/SignupGate.jsx",
+        " M src/components/StartHere.jsx",
+        " M src/components/TopBar.jsx",
+        " M src/components/Trust.jsx",
+        " M src/components/VerifyEmail.jsx",
+        " M src/context/AuthContext.jsx",
+        " M src/data/chapters.js",
+        " M src/index.css",
+        " M src/lib/access.js",
+        " M src/lib/access.test.js",
+        " M src/quell/QuellSite.jsx",
+        " M src/quell/lessons.js",
+        " M src/quell/quellHub.css",
+        " M vitest.config.js",
+        "?? api/internal/auth/email_codes.go",
+        "?? api/internal/auth/signup_flow.go",
+        "?? api/internal/auth/signup_flow_test.go",
+        "?? api/internal/mailer/",
+        "?? api/internal/migrations/sql/0047_signup_intents.sql",
+        "?? api/internal/migrations/sql/0048_email_verification.sql",
+        "?? docs/adr/",
+        "?? docs/p7r-backup-restore.md",
+        "?? docs/p7r-incident.md",
+        "?? docs/p7r-operator-runbook.md",
+        "?? docs/p7r-secret-rotation.md",
+        "?? scripts/signup-dev.sh",
+        "?? src/quell/AssuranceCandidates.test.jsx",
+        "?? src/quell/AssurancePanel.jsx",
+        "?? src/quell/AssurancePanel.test.jsx",
+        "?? src/quell/LabViews.jsx",
+        "?? src/quell/LabViews.test.jsx",
+        "?? src/quell/PortableExecutionTools.jsx",
+        "?? src/quell/PortableExecutionTools.test.jsx",
+        "?? src/quell/PortablePanel.jsx",
+        "?? src/quell/PortablePanel.test.jsx",
+        "?? src/quell/QECDecodeResults.jsx",
+        "?? src/quell/QECDecodeResults.test.jsx",
+        "?? src/quell/QECPanel.jsx",
+        "?? src/quell/QECPanel.test.jsx",
+        "?? src/quell/QECResourcePanel.jsx",
+        "?? src/quell/QECResourcePanel.test.jsx",
+        "?? src/quell/Stage2Panel.jsx",
+        "?? src/quell/capabilities.js",
+        "?? src/quell/capabilities.test.js",
+        "?? src/quell/reports.js",
+        "?? src/quell/reports.test.js"
+      ]
+    }
+  },
+  "binary_sha256": "29a3edb7f22408d051d5725cda753db325db36af390d0c11de18f0026d3a340d",
+  "archives": [
+    {
+      "name": "quell_57f38d6cf0b0_linux_amd64.tar.gz",
+      "sha256": "0ace048bc4e5634f15ee47a817c5944f8f38564edf5fa75979679164cf8728af",
+      "metadata": {
+        "schema": "quell-distribution-v1",
+        "source_base": "70fb0295a4cd6d6a2166ad1765bd9facafb57782",
+        "source_sha256": "57f38d6cf0b0d0246525b2739401c658241d4afb96ec2a74dbc5cf83479d992e",
+        "target": "linux/amd64",
+        "flags": [
+          "-mod=readonly",
+          "-trimpath",
+          "-buildvcs=false"
+        ],
+        "cgo_enabled": false,
+        "signature": "unsigned",
+        "binary_sha256": "93f5bcd8f1272ae4d5a83bf9a452d91b032d6a71899a01fb68b323e44fc45056",
+        "modules": [
+          "github.com/magnobit/quell",
+          "github.com/cpuguy83/go-md2man/v2 v2.0.6",
+          "github.com/inconshreveable/mousetrap v1.1.0",
+          "github.com/russross/blackfriday/v2 v2.1.0",
+          "github.com/spf13/cobra v1.10.2",
+          "github.com/spf13/pflag v1.0.9",
+          "go.yaml.in/yaml/v3 v3.0.4",
+          "gopkg.in/check.v1 v0.0.0-20161208181325-20d25e280405",
+          "gopkg.in/yaml.v3 v3.0.1"
+        ],
+        "build_info": [
+          "\tpath\tgithub.com/magnobit/quell/cmd/quell",
+          "\tmod\tgithub.com/magnobit/quell\t(devel)\t",
+          "\tdep\tgithub.com/spf13/cobra\tv1.10.2\th1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=",
+          "\tdep\tgithub.com/spf13/pflag\tv1.0.9\th1:9exaQaMOCwffKiiiYk6/BndUBv+iRViNW+4lEMi0PvY=",
+          "\tdep\tgopkg.in/yaml.v3\tv3.0.1\th1:fxVm/GzAzEWqLHuvctI91KS9hhNmmWOoWu0XTYJS7CA=",
+          "\tbuild\t-buildmode=exe",
+          "\tbuild\t-compiler=gc",
+          "\tbuild\t-trimpath=true",
+          "\tbuild\tDefaultGODEBUG=cryptocustomrand=1,tlssecpmlkem=0,urlstrictcolons=0",
+          "\tbuild\tCGO_ENABLED=0",
+          "\tbuild\tGOARCH=amd64",
+          "\tbuild\tGOOS=linux",
+          "\tbuild\tGOAMD64=v1"
+        ],
+        "notices_sha256": "2611d1324317183abb7bbc28070d81d858a4f726e141ecf1f1380f393e2c98c3"
+      },
+      "contents": [
+        "BUILD.json",
+        "INSTALL.md",
+        "LICENSE",
+        "THIRD_PARTY_NOTICES.txt",
+        "bell.quell",
+        "quell"
+      ]
+    },
+    {
+      "name": "quell_57f38d6cf0b0_linux_arm64.tar.gz",
+      "sha256": "43e09d2a32d0e2f32b32e83b2c45ff06186e5aad8f202f26f3a899f38fceb5b6",
+      "metadata": {
+        "schema": "quell-distribution-v1",
+        "source_base": "70fb0295a4cd6d6a2166ad1765bd9facafb57782",
+        "source_sha256": "57f38d6cf0b0d0246525b2739401c658241d4afb96ec2a74dbc5cf83479d992e",
+        "target": "linux/arm64",
+        "flags": [
+          "-mod=readonly",
+          "-trimpath",
+          "-buildvcs=false"
+        ],
+        "cgo_enabled": false,
+        "signature": "unsigned",
+        "binary_sha256": "4274c2bd6164323fc7f789cea4f40dc96d19e45db3dad16b7d2cbd1916179240",
+        "modules": [
+          "github.com/magnobit/quell",
+          "github.com/cpuguy83/go-md2man/v2 v2.0.6",
+          "github.com/inconshreveable/mousetrap v1.1.0",
+          "github.com/russross/blackfriday/v2 v2.1.0",
+          "github.com/spf13/cobra v1.10.2",
+          "github.com/spf13/pflag v1.0.9",
+          "go.yaml.in/yaml/v3 v3.0.4",
+          "gopkg.in/check.v1 v0.0.0-20161208181325-20d25e280405",
+          "gopkg.in/yaml.v3 v3.0.1"
+        ],
+        "build_info": [
+          "\tpath\tgithub.com/magnobit/quell/cmd/quell",
+          "\tmod\tgithub.com/magnobit/quell\t(devel)\t",
+          "\tdep\tgithub.com/spf13/cobra\tv1.10.2\th1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=",
+          "\tdep\tgithub.com/spf13/pflag\tv1.0.9\th1:9exaQaMOCwffKiiiYk6/BndUBv+iRViNW+4lEMi0PvY=",
+          "\tdep\tgopkg.in/yaml.v3\tv3.0.1\th1:fxVm/GzAzEWqLHuvctI91KS9hhNmmWOoWu0XTYJS7CA=",
+          "\tbuild\t-buildmode=exe",
+          "\tbuild\t-compiler=gc",
+          "\tbuild\t-trimpath=true",
+          "\tbuild\tDefaultGODEBUG=cryptocustomrand=1,tlssecpmlkem=0,urlstrictcolons=0",
+          "\tbuild\tCGO_ENABLED=0",
+          "\tbuild\tGOARCH=arm64",
+          "\tbuild\tGOOS=linux",
+          "\tbuild\tGOARM64=v8.0"
+        ],
+        "notices_sha256": "2611d1324317183abb7bbc28070d81d858a4f726e141ecf1f1380f393e2c98c3"
+      },
+      "contents": [
+        "BUILD.json",
+        "INSTALL.md",
+        "LICENSE",
+        "THIRD_PARTY_NOTICES.txt",
+        "bell.quell",
+        "quell"
+      ]
+    },
+    {
+      "name": "quell_57f38d6cf0b0_windows_amd64.zip",
+      "sha256": "3ea7fb5562a990e5bdebb56202a3b222a908db628a52d86c648c1570a734e512",
+      "metadata": {
+        "schema": "quell-distribution-v1",
+        "source_base": "70fb0295a4cd6d6a2166ad1765bd9facafb57782",
+        "source_sha256": "57f38d6cf0b0d0246525b2739401c658241d4afb96ec2a74dbc5cf83479d992e",
+        "target": "windows/amd64",
+        "flags": [
+          "-mod=readonly",
+          "-trimpath",
+          "-buildvcs=false"
+        ],
+        "cgo_enabled": false,
+        "signature": "unsigned",
+        "binary_sha256": "dda102b2f15813f8a2fa5cc76f0c9b4737a2046b522ac74db9eceb342afae633",
+        "modules": [
+          "github.com/magnobit/quell",
+          "github.com/cpuguy83/go-md2man/v2 v2.0.6",
+          "github.com/inconshreveable/mousetrap v1.1.0",
+          "github.com/russross/blackfriday/v2 v2.1.0",
+          "github.com/spf13/cobra v1.10.2",
+          "github.com/spf13/pflag v1.0.9",
+          "go.yaml.in/yaml/v3 v3.0.4",
+          "gopkg.in/check.v1 v0.0.0-20161208181325-20d25e280405",
+          "gopkg.in/yaml.v3 v3.0.1"
+        ],
+        "build_info": [
+          "\tpath\tgithub.com/magnobit/quell/cmd/quell",
+          "\tmod\tgithub.com/magnobit/quell\t(devel)\t",
+          "\tdep\tgithub.com/inconshreveable/mousetrap\tv1.1.0\th1:wN+x4NVGpMsO7ErUn/mUI3vEoE6Jt13X2s0bqwp9tc8=",
+          "\tdep\tgithub.com/spf13/cobra\tv1.10.2\th1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=",
+          "\tdep\tgithub.com/spf13/pflag\tv1.0.9\th1:9exaQaMOCwffKiiiYk6/BndUBv+iRViNW+4lEMi0PvY=",
+          "\tdep\tgopkg.in/yaml.v3\tv3.0.1\th1:fxVm/GzAzEWqLHuvctI91KS9hhNmmWOoWu0XTYJS7CA=",
+          "\tbuild\t-buildmode=exe",
+          "\tbuild\t-compiler=gc",
+          "\tbuild\t-trimpath=true",
+          "\tbuild\tDefaultGODEBUG=cryptocustomrand=1,tlssecpmlkem=0,urlstrictcolons=0",
+          "\tbuild\tCGO_ENABLED=0",
+          "\tbuild\tGOARCH=amd64",
+          "\tbuild\tGOOS=windows",
+          "\tbuild\tGOAMD64=v1"
+        ],
+        "notices_sha256": "0d2ffd992d4372fa3820a591e8c627163209bfd4bf1dbfa7974e53372dc2eaae"
+      },
+      "contents": [
+        "BUILD.json",
+        "INSTALL.md",
+        "LICENSE",
+        "THIRD_PARTY_NOTICES.txt",
+        "bell.quell",
+        "quell.exe"
+      ]
+    }
+  ],
+  "platforms": {
+    "windows": {
+      "complete": true,
+      "cases": 19,
+      "emulated": false,
+      "hand_fixture": {
+        "compiler": "quell-compiler-v1@(devel)",
+        "language": "0.10.0",
+        "physical_ir": "quell-ir-v1",
+        "formula_references": [
+          "https://doi.org/10.22331/q-2019-03-05-128",
+          "https://arxiv.org/abs/1905.06903"
+        ],
+        "schema": "quell-ft-resource-estimate-v1",
+        "status": "MODEL_ESTIMATE",
+        "request": {
+          "schema": "quell-ft-resource-request-v1",
+          "logical_qubits": 2,
+          "operations": [
+            {
+              "id": "h0",
+              "kind": "H",
+              "qubits": [
+                0
+              ]
+            },
+            {
+              "id": "h1",
+              "kind": "H",
+              "qubits": [
+                1
+              ]
+            },
+            {
+              "id": "t0",
+              "kind": "T",
+              "qubits": [
+                0
+              ]
+            },
+            {
+              "id": "t1",
+              "kind": "T",
+              "qubits": [
+                1
+              ]
+            },
+            {
+              "id": "cx",
+              "kind": "CX",
+              "qubits": [
+                0,
+                1
+              ]
+            },
+            {
+              "id": "m",
+              "kind": "MEASURE",
+              "qubits": [
+                0
+              ]
+            },
+            {
+              "id": "r",
+              "kind": "RESET",
+              "qubits": [
+                0
+              ]
+            }
+          ],
+          "scheduling": "wire-order-list-v1",
+          "target_failure": 0.001,
+          "code_family": "rotated-surface",
+          "distance": 3,
+          "architecture": {
+            "model": "operational-patches-v1",
+            "routing_patches": 1,
+            "storage_patches": 1,
+            "extra_physical_qubits": 0,
+            "cycle_ns": 1000,
+            "gate_steps": {
+              "CX": 2,
+              "H": 1,
+              "MEASURE": 1,
+              "RESET": 1,
+              "T": 1
+            },
+            "source": "Hypothetical hand fixture; not a validated hardware architecture"
+          },
+          "error_model": {
+            "model": "assumed-per-patch-cycle-v1",
+            "per_patch_cycle": 1e-06,
+            "source": "Illustrative uncalibrated assumption"
+          },
+          "factory": {
+            "protocol": "15-to-1-leading-order-v1",
+            "count": 1,
+            "patches_each": 2,
+            "cadence_cycles": 5,
+            "startup_cycles": 2,
+            "input_error": 0.001,
+            "output_error_bound": 1e-06,
+            "source": "Hypothetical factory accepted-output cadence and footprint; not a simulated factory"
+          }
+        },
+        "counts": {
+          "by_kind": {
+            "CX": 1,
+            "H": 2,
+            "MEASURE": 1,
+            "RESET": 1,
+            "T": 2
+          },
+          "clifford": 3,
+          "t": 2,
+          "t_depth": 1,
+          "measurements": 1,
+          "resets": 1,
+          "critical_path_operations": 5
+        },
+        "physical": {
+          "data_per_patch": 9,
+          "ancillas_per_patch": 8,
+          "workload_patches": 2,
+          "routing_patches": 1,
+          "storage_patches": 1,
+          "factory_patches": 2,
+          "total_patches": 6,
+          "data_qubits": 54,
+          "measurement_ancillas": 48,
+          "extra_physical_qubits": 0,
+          "factory_physical_qubits": 34,
+          "total_physical_qubits": 102
+        },
+        "schedule": [
+          {
+            "id": "h0",
+            "dependencies": [],
+            "start_cycle": 0,
+            "end_cycle": 3,
+            "duration_cycles": 3,
+            "factory_wait_cycles": 0,
+            "active_patch_cycles": 3
+          },
+          {
+            "id": "h1",
+            "dependencies": [],
+            "start_cycle": 0,
+            "end_cycle": 3,
+            "duration_cycles": 3,
+            "factory_wait_cycles": 0,
+            "active_patch_cycles": 3
+          },
+          {
+            "id": "t0",
+            "dependencies": [
+              "h0"
+            ],
+            "start_cycle": 8,
+            "end_cycle": 11,
+            "duration_cycles": 3,
+            "factory_wait_cycles": 5,
+            "active_patch_cycles": 3
+          },
+          {
+            "id": "t1",
+            "dependencies": [
+              "h1"
+            ],
+            "start_cycle": 13,
+            "end_cycle": 16,
+            "duration_cycles": 3,
+            "factory_wait_cycles": 10,
+            "active_patch_cycles": 3
+          },
+          {
+            "id": "cx",
+            "dependencies": [
+              "t0",
+              "t1"
+            ],
+            "start_cycle": 16,
+            "end_cycle": 22,
+            "duration_cycles": 6,
+            "factory_wait_cycles": 0,
+            "active_patch_cycles": 12
+          },
+          {
+            "id": "m",
+            "dependencies": [
+              "cx"
+            ],
+            "start_cycle": 22,
+            "end_cycle": 25,
+            "duration_cycles": 3,
+            "factory_wait_cycles": 0,
+            "active_patch_cycles": 3
+          },
+          {
+            "id": "r",
+            "dependencies": [
+              "m"
+            ],
+            "start_cycle": 25,
+            "end_cycle": 28,
+            "duration_cycles": 3,
+            "factory_wait_cycles": 0,
+            "active_patch_cycles": 3
+          }
+        ],
+        "syndrome_cycles": 28,
+        "critical_path_cycles": 18,
+        "duration_ns": 28000,
+        "magic": {
+          "demand": 2,
+          "supplied": 2,
+          "input_states": 30,
+          "leading_order_output_error": 3.5e-08,
+          "total_wait_cycles": 15,
+          "status": "assumed accepted on-demand outputs; no rejection or stochastic yield simulated"
+        },
+        "budget": {
+          "status": "ASSUMED_WITHIN_TARGET",
+          "reason": "conditional union sum from user-assumed per-patch-cycle and per-output probabilities; not a validated physical bound or distance recommendation; extra unencoded qubit failure contribution unknown",
+          "conditional_union_estimate": 0.00016999999999999999,
+          "patch_cycle_opportunities": 168
+        },
+        "assumptions": [
+          "Analytical artifact, not executable fault-tolerant procedures; language 0.10.0 and quell-ir-v1 unchanged.",
+          "Counts/DAG accounting exact for input; physical quantities conditional on declared layout, timing and operation-step assumptions.",
+          "Input-order list schedule with serial order on each wire plus explicit backward DAG edges; no routing optimization, classical feed-forward latency or congestion inferred.",
+          "All allocated patches retained throughout makespan; operational d*d data and d*d-1 dedicated measurement ancillas per patch; not shared-single-ancilla simulation layout.",
+          "Each declared gate step costs d syndrome cycles, including measurement/reset; these are user assumptions, not verified surgery procedures.",
+          "No empirical error curve fitted from decoder trials. Error estimates are conditional union sums of user-assumed probabilities, not hardware guarantees.",
+          "Empirical hardware evidence: NONE. TDG consumes one T state; any Clifford/feed-forward correction cost must be included in declared gate_steps, not inferred as an extra executable procedure.",
+          "15-to-1 leading output infidelity 35*p_in^3 is asymptotic, not an error bound. Footprint/cadence/startup/output bound are user assumptions. On-demand factories have no prefetched inventory; accepted-output cadence ignores rejection. Input demand 15 per accepted output excludes retries."
+        ],
+        "identity": {
+          "binary_hash": "sha256:dda102b2f15813f8a2fa5cc76f0c9b4737a2046b522ac74db9eceb342afae633",
+          "dependencies": [
+            "github.com/inconshreveable/mousetrap@v1.1.0#h1:wN+x4NVGpMsO7ErUn/mUI3vEoE6Jt13X2s0bqwp9tc8=",
+            "github.com/magnobit/quell@(devel)",
+            "github.com/spf13/cobra@v1.10.2#h1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=",
+            "github.com/spf13/pflag@v1.0.9#h1:9exaQaMOCwffKiiiYk6/BndUBv+iRViNW+4lEMi0PvY=",
+            "go=go1.26.4",
+            "gopkg.in/yaml.v3@v3.0.1#h1:fxVm/GzAzEWqLHuvctI91KS9hhNmmWOoWu0XTYJS7CA="
+          ]
+        },
+        "checksum": "sha256:e73cde543f7f7cc15b94e5aa72e42d40b0bd2294f29184b19b3d8ca7d68ad151"
+      },
+      "case_exits": [
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    "linux-amd64": {
+      "complete": true,
+      "cases": 19,
+      "emulated": false,
+      "hand_fixture": {
+        "compiler": "quell-compiler-v1@(devel)",
+        "language": "0.10.0",
+        "physical_ir": "quell-ir-v1",
+        "formula_references": [
+          "https://doi.org/10.22331/q-2019-03-05-128",
+          "https://arxiv.org/abs/1905.06903"
+        ],
+        "schema": "quell-ft-resource-estimate-v1",
+        "status": "MODEL_ESTIMATE",
+        "request": {
+          "schema": "quell-ft-resource-request-v1",
+          "logical_qubits": 2,
+          "operations": [
+            {
+              "id": "h0",
+              "kind": "H",
+              "qubits": [
+                0
+              ]
+            },
+            {
+              "id": "h1",
+              "kind": "H",
+              "qubits": [
+                1
+              ]
+            },
+            {
+              "id": "t0",
+              "kind": "T",
+              "qubits": [
+                0
+              ]
+            },
+            {
+              "id": "t1",
+              "kind": "T",
+              "qubits": [
+                1
+              ]
+            },
+            {
+              "id": "cx",
+              "kind": "CX",
+              "qubits": [
+                0,
+                1
+              ]
+            },
+            {
+              "id": "m",
+              "kind": "MEASURE",
+              "qubits": [
+                0
+              ]
+            },
+            {
+              "id": "r",
+              "kind": "RESET",
+              "qubits": [
+                0
+              ]
+            }
+          ],
+          "scheduling": "wire-order-list-v1",
+          "target_failure": 0.001,
+          "code_family": "rotated-surface",
+          "distance": 3,
+          "architecture": {
+            "model": "operational-patches-v1",
+            "routing_patches": 1,
+            "storage_patches": 1,
+            "extra_physical_qubits": 0,
+            "cycle_ns": 1000,
+            "gate_steps": {
+              "CX": 2,
+              "H": 1,
+              "MEASURE": 1,
+              "RESET": 1,
+              "T": 1
+            },
+            "source": "Hypothetical hand fixture; not a validated hardware architecture"
+          },
+          "error_model": {
+            "model": "assumed-per-patch-cycle-v1",
+            "per_patch_cycle": 1e-06,
+            "source": "Illustrative uncalibrated assumption"
+          },
+          "factory": {
+            "protocol": "15-to-1-leading-order-v1",
+            "count": 1,
+            "patches_each": 2,
+            "cadence_cycles": 5,
+            "startup_cycles": 2,
+            "input_error": 0.001,
+            "output_error_bound": 1e-06,
+            "source": "Hypothetical factory accepted-output cadence and footprint; not a simulated factory"
+          }
+        },
+        "counts": {
+          "by_kind": {
+            "CX": 1,
+            "H": 2,
+            "MEASURE": 1,
+            "RESET": 1,
+            "T": 2
+          },
+          "clifford": 3,
+          "t": 2,
+          "t_depth": 1,
+          "measurements": 1,
+          "resets": 1,
+          "critical_path_operations": 5
+        },
+        "physical": {
+          "data_per_patch": 9,
+          "ancillas_per_patch": 8,
+          "workload_patches": 2,
+          "routing_patches": 1,
+          "storage_patches": 1,
+          "factory_patches": 2,
+          "total_patches": 6,
+          "data_qubits": 54,
+          "measurement_ancillas": 48,
+          "extra_physical_qubits": 0,
+          "factory_physical_qubits": 34,
+          "total_physical_qubits": 102
+        },
+        "schedule": [
+          {
+            "id": "h0",
+            "dependencies": [],
+            "start_cycle": 0,
+            "end_cycle": 3,
+            "duration_cycles": 3,
+            "factory_wait_cycles": 0,
+            "active_patch_cycles": 3
+          },
+          {
+            "id": "h1",
+            "dependencies": [],
+            "start_cycle": 0,
+            "end_cycle": 3,
+            "duration_cycles": 3,
+            "factory_wait_cycles": 0,
+            "active_patch_cycles": 3
+          },
+          {
+            "id": "t0",
+            "dependencies": [
+              "h0"
+            ],
+            "start_cycle": 8,
+            "end_cycle": 11,
+            "duration_cycles": 3,
+            "factory_wait_cycles": 5,
+            "active_patch_cycles": 3
+          },
+          {
+            "id": "t1",
+            "dependencies": [
+              "h1"
+            ],
+            "start_cycle": 13,
+            "end_cycle": 16,
+            "duration_cycles": 3,
+            "factory_wait_cycles": 10,
+            "active_patch_cycles": 3
+          },
+          {
+            "id": "cx",
+            "dependencies": [
+              "t0",
+              "t1"
+            ],
+            "start_cycle": 16,
+            "end_cycle": 22,
+            "duration_cycles": 6,
+            "factory_wait_cycles": 0,
+            "active_patch_cycles": 12
+          },
+          {
+            "id": "m",
+            "dependencies": [
+              "cx"
+            ],
+            "start_cycle": 22,
+            "end_cycle": 25,
+            "duration_cycles": 3,
+            "factory_wait_cycles": 0,
+            "active_patch_cycles": 3
+          },
+          {
+            "id": "r",
+            "dependencies": [
+              "m"
+            ],
+            "start_cycle": 25,
+            "end_cycle": 28,
+            "duration_cycles": 3,
+            "factory_wait_cycles": 0,
+            "active_patch_cycles": 3
+          }
+        ],
+        "syndrome_cycles": 28,
+        "critical_path_cycles": 18,
+        "duration_ns": 28000,
+        "magic": {
+          "demand": 2,
+          "supplied": 2,
+          "input_states": 30,
+          "leading_order_output_error": 3.5e-08,
+          "total_wait_cycles": 15,
+          "status": "assumed accepted on-demand outputs; no rejection or stochastic yield simulated"
+        },
+        "budget": {
+          "status": "ASSUMED_WITHIN_TARGET",
+          "reason": "conditional union sum from user-assumed per-patch-cycle and per-output probabilities; not a validated physical bound or distance recommendation; extra unencoded qubit failure contribution unknown",
+          "conditional_union_estimate": 0.00016999999999999999,
+          "patch_cycle_opportunities": 168
+        },
+        "assumptions": [
+          "Analytical artifact, not executable fault-tolerant procedures; language 0.10.0 and quell-ir-v1 unchanged.",
+          "Counts/DAG accounting exact for input; physical quantities conditional on declared layout, timing and operation-step assumptions.",
+          "Input-order list schedule with serial order on each wire plus explicit backward DAG edges; no routing optimization, classical feed-forward latency or congestion inferred.",
+          "All allocated patches retained throughout makespan; operational d*d data and d*d-1 dedicated measurement ancillas per patch; not shared-single-ancilla simulation layout.",
+          "Each declared gate step costs d syndrome cycles, including measurement/reset; these are user assumptions, not verified surgery procedures.",
+          "No empirical error curve fitted from decoder trials. Error estimates are conditional union sums of user-assumed probabilities, not hardware guarantees.",
+          "Empirical hardware evidence: NONE. TDG consumes one T state; any Clifford/feed-forward correction cost must be included in declared gate_steps, not inferred as an extra executable procedure.",
+          "15-to-1 leading output infidelity 35*p_in^3 is asymptotic, not an error bound. Footprint/cadence/startup/output bound are user assumptions. On-demand factories have no prefetched inventory; accepted-output cadence ignores rejection. Input demand 15 per accepted output excludes retries."
+        ],
+        "identity": {
+          "binary_hash": "sha256:93f5bcd8f1272ae4d5a83bf9a452d91b032d6a71899a01fb68b323e44fc45056",
+          "dependencies": [
+            "github.com/magnobit/quell@(devel)",
+            "github.com/spf13/cobra@v1.10.2#h1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=",
+            "github.com/spf13/pflag@v1.0.9#h1:9exaQaMOCwffKiiiYk6/BndUBv+iRViNW+4lEMi0PvY=",
+            "go=go1.26.4",
+            "gopkg.in/yaml.v3@v3.0.1#h1:fxVm/GzAzEWqLHuvctI91KS9hhNmmWOoWu0XTYJS7CA="
+          ]
+        },
+        "checksum": "sha256:7464671374e1468f1cbac93b00deef7c1275f90b84aca61b1c71665c1cce14e1"
+      },
+      "case_exits": [
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    "linux-arm64": {
+      "complete": true,
+      "cases": 19,
+      "emulated": true,
+      "hand_fixture": {
+        "compiler": "quell-compiler-v1@(devel)",
+        "language": "0.10.0",
+        "physical_ir": "quell-ir-v1",
+        "formula_references": [
+          "https://doi.org/10.22331/q-2019-03-05-128",
+          "https://arxiv.org/abs/1905.06903"
+        ],
+        "schema": "quell-ft-resource-estimate-v1",
+        "status": "MODEL_ESTIMATE",
+        "request": {
+          "schema": "quell-ft-resource-request-v1",
+          "logical_qubits": 2,
+          "operations": [
+            {
+              "id": "h0",
+              "kind": "H",
+              "qubits": [
+                0
+              ]
+            },
+            {
+              "id": "h1",
+              "kind": "H",
+              "qubits": [
+                1
+              ]
+            },
+            {
+              "id": "t0",
+              "kind": "T",
+              "qubits": [
+                0
+              ]
+            },
+            {
+              "id": "t1",
+              "kind": "T",
+              "qubits": [
+                1
+              ]
+            },
+            {
+              "id": "cx",
+              "kind": "CX",
+              "qubits": [
+                0,
+                1
+              ]
+            },
+            {
+              "id": "m",
+              "kind": "MEASURE",
+              "qubits": [
+                0
+              ]
+            },
+            {
+              "id": "r",
+              "kind": "RESET",
+              "qubits": [
+                0
+              ]
+            }
+          ],
+          "scheduling": "wire-order-list-v1",
+          "target_failure": 0.001,
+          "code_family": "rotated-surface",
+          "distance": 3,
+          "architecture": {
+            "model": "operational-patches-v1",
+            "routing_patches": 1,
+            "storage_patches": 1,
+            "extra_physical_qubits": 0,
+            "cycle_ns": 1000,
+            "gate_steps": {
+              "CX": 2,
+              "H": 1,
+              "MEASURE": 1,
+              "RESET": 1,
+              "T": 1
+            },
+            "source": "Hypothetical hand fixture; not a validated hardware architecture"
+          },
+          "error_model": {
+            "model": "assumed-per-patch-cycle-v1",
+            "per_patch_cycle": 1e-06,
+            "source": "Illustrative uncalibrated assumption"
+          },
+          "factory": {
+            "protocol": "15-to-1-leading-order-v1",
+            "count": 1,
+            "patches_each": 2,
+            "cadence_cycles": 5,
+            "startup_cycles": 2,
+            "input_error": 0.001,
+            "output_error_bound": 1e-06,
+            "source": "Hypothetical factory accepted-output cadence and footprint; not a simulated factory"
+          }
+        },
+        "counts": {
+          "by_kind": {
+            "CX": 1,
+            "H": 2,
+            "MEASURE": 1,
+            "RESET": 1,
+            "T": 2
+          },
+          "clifford": 3,
+          "t": 2,
+          "t_depth": 1,
+          "measurements": 1,
+          "resets": 1,
+          "critical_path_operations": 5
+        },
+        "physical": {
+          "data_per_patch": 9,
+          "ancillas_per_patch": 8,
+          "workload_patches": 2,
+          "routing_patches": 1,
+          "storage_patches": 1,
+          "factory_patches": 2,
+          "total_patches": 6,
+          "data_qubits": 54,
+          "measurement_ancillas": 48,
+          "extra_physical_qubits": 0,
+          "factory_physical_qubits": 34,
+          "total_physical_qubits": 102
+        },
+        "schedule": [
+          {
+            "id": "h0",
+            "dependencies": [],
+            "start_cycle": 0,
+            "end_cycle": 3,
+            "duration_cycles": 3,
+            "factory_wait_cycles": 0,
+            "active_patch_cycles": 3
+          },
+          {
+            "id": "h1",
+            "dependencies": [],
+            "start_cycle": 0,
+            "end_cycle": 3,
+            "duration_cycles": 3,
+            "factory_wait_cycles": 0,
+            "active_patch_cycles": 3
+          },
+          {
+            "id": "t0",
+            "dependencies": [
+              "h0"
+            ],
+            "start_cycle": 8,
+            "end_cycle": 11,
+            "duration_cycles": 3,
+            "factory_wait_cycles": 5,
+            "active_patch_cycles": 3
+          },
+          {
+            "id": "t1",
+            "dependencies": [
+              "h1"
+            ],
+            "start_cycle": 13,
+            "end_cycle": 16,
+            "duration_cycles": 3,
+            "factory_wait_cycles": 10,
+            "active_patch_cycles": 3
+          },
+          {
+            "id": "cx",
+            "dependencies": [
+              "t0",
+              "t1"
+            ],
+            "start_cycle": 16,
+            "end_cycle": 22,
+            "duration_cycles": 6,
+            "factory_wait_cycles": 0,
+            "active_patch_cycles": 12
+          },
+          {
+            "id": "m",
+            "dependencies": [
+              "cx"
+            ],
+            "start_cycle": 22,
+            "end_cycle": 25,
+            "duration_cycles": 3,
+            "factory_wait_cycles": 0,
+            "active_patch_cycles": 3
+          },
+          {
+            "id": "r",
+            "dependencies": [
+              "m"
+            ],
+            "start_cycle": 25,
+            "end_cycle": 28,
+            "duration_cycles": 3,
+            "factory_wait_cycles": 0,
+            "active_patch_cycles": 3
+          }
+        ],
+        "syndrome_cycles": 28,
+        "critical_path_cycles": 18,
+        "duration_ns": 28000,
+        "magic": {
+          "demand": 2,
+          "supplied": 2,
+          "input_states": 30,
+          "leading_order_output_error": 3.5e-08,
+          "total_wait_cycles": 15,
+          "status": "assumed accepted on-demand outputs; no rejection or stochastic yield simulated"
+        },
+        "budget": {
+          "status": "ASSUMED_WITHIN_TARGET",
+          "reason": "conditional union sum from user-assumed per-patch-cycle and per-output probabilities; not a validated physical bound or distance recommendation; extra unencoded qubit failure contribution unknown",
+          "conditional_union_estimate": 0.00016999999999999999,
+          "patch_cycle_opportunities": 168
+        },
+        "assumptions": [
+          "Analytical artifact, not executable fault-tolerant procedures; language 0.10.0 and quell-ir-v1 unchanged.",
+          "Counts/DAG accounting exact for input; physical quantities conditional on declared layout, timing and operation-step assumptions.",
+          "Input-order list schedule with serial order on each wire plus explicit backward DAG edges; no routing optimization, classical feed-forward latency or congestion inferred.",
+          "All allocated patches retained throughout makespan; operational d*d data and d*d-1 dedicated measurement ancillas per patch; not shared-single-ancilla simulation layout.",
+          "Each declared gate step costs d syndrome cycles, including measurement/reset; these are user assumptions, not verified surgery procedures.",
+          "No empirical error curve fitted from decoder trials. Error estimates are conditional union sums of user-assumed probabilities, not hardware guarantees.",
+          "Empirical hardware evidence: NONE. TDG consumes one T state; any Clifford/feed-forward correction cost must be included in declared gate_steps, not inferred as an extra executable procedure.",
+          "15-to-1 leading output infidelity 35*p_in^3 is asymptotic, not an error bound. Footprint/cadence/startup/output bound are user assumptions. On-demand factories have no prefetched inventory; accepted-output cadence ignores rejection. Input demand 15 per accepted output excludes retries."
+        ],
+        "identity": {
+          "binary_hash": "sha256:4274c2bd6164323fc7f789cea4f40dc96d19e45db3dad16b7d2cbd1916179240",
+          "dependencies": [
+            "github.com/magnobit/quell@(devel)",
+            "github.com/spf13/cobra@v1.10.2#h1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=",
+            "github.com/spf13/pflag@v1.0.9#h1:9exaQaMOCwffKiiiYk6/BndUBv+iRViNW+4lEMi0PvY=",
+            "go=go1.26.4",
+            "gopkg.in/yaml.v3@v3.0.1#h1:fxVm/GzAzEWqLHuvctI91KS9hhNmmWOoWu0XTYJS7CA="
+          ]
+        },
+        "checksum": "sha256:d53d88664abf76056130b15d20bb21438d0bae9f94e13010f9efc427ab7c7320"
+      },
+      "case_exits": [
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ]
+    }
+  },
+  "source_files": [
+    {
+      "path": "D:\\Project Ideas\\magnobit\\quell\\qec\\resources.go",
+      "sha256": "9bf5a7b638be884e60955e0e210c61e2a137372b6dd3f94fb655e3a71c74a8bf"
+    },
+    {
+      "path": "D:\\Project Ideas\\magnobit\\quell\\qec\\resources_test.go",
+      "sha256": "4cd1e457d0232231b09317050cfbeeb64851636fc96a383946bf279ccceac73d"
+    },
+    {
+      "path": "D:\\Project Ideas\\magnobit\\quell\\qec\\experiment.go",
+      "sha256": "9ccf5ceb5ce10acf1d4836d85502cd6f22e9924860ec3291618cddc4dc1f1be2"
+    },
+    {
+      "path": "D:\\Project Ideas\\magnobit\\quell\\cmd\\quell\\qec.go",
+      "sha256": "e4998e9e2ad9d602ac67e0f60411eec55c23cbcdc23700cf14935ff2f842d3df"
+    },
+    {
+      "path": "D:\\Project Ideas\\magnobit\\quell\\cmd\\quell\\qec_test.go",
+      "sha256": "db695b13e710d52992a376d034d2f91f2b0475e39e8af0612d309f9726ea064c"
+    },
+    {
+      "path": "D:\\Project Ideas\\magnobit\\quell\\examples\\qec\\resources.json",
+      "sha256": "69f8dab819bd4b2f2991b0ca287267f747193de5b0f46164d6745403c4f583fa"
+    },
+    {
+      "path": "D:\\Project Ideas\\magnobit\\quell\\tools\\accept_quell_resources.py",
+      "sha256": "e65b7d5ea4971a11abfe60b695f85c556b904d1801b62965676aed8cd110f2fc"
+    },
+    {
+      "path": "D:\\Project Ideas\\magnobit\\quell\\tools\\accept_quell_resources.cjs",
+      "sha256": "e917d2c26bd94b1ed9eb371a270d96fae6aa6d4414cd5eae34a5316ecac8e8d8"
+    },
+    {
+      "path": "D:\\Project Ideas\\magnobit\\qubitlabs-platform\\src\\quell\\QECResourcePanel.jsx",
+      "sha256": "4c9408fc9fe631e914cde4ab85e8ee0d8158791452ecad345c953194e746a9cb"
+    },
+    {
+      "path": "D:\\Project Ideas\\magnobit\\qubitlabs-platform\\src\\quell\\QECResourcePanel.test.jsx",
+      "sha256": "443de71767f50d28938e325591d17aa2094a535c61444c5f91d94d6bb753bd0a"
+    },
+    {
+      "path": "D:\\Project Ideas\\magnobit\\qubitlabs-platform\\src\\quell\\LabViews.jsx",
+      "sha256": "609a21da8e75a47397f783d4a85e1f1d16c7c883e350c2fdd0180abcba722dce"
+    }
+  ],
+  "benchmark_raw": "goos: windows\ngoarch: amd64\npkg: github.com/magnobit/quell/qec\ncpu: 13th Gen Intel(R) Core(TM) i7-1355U\nBenchmarkResourceEstimate-2   \t   56660\t     20805 ns/op\t   11690 B/op\t      76 allocs/op\nBenchmarkResourceEstimate-2   \t   58293\t     26093 ns/op\t   11690 B/op\t      76 allocs/op\nBenchmarkResourceEstimate-2   \t   24840\t     48793 ns/op\t   11691 B/op\t      76 allocs/op\nPASS\nok  \tgithub.com/magnobit/quell/qec\t7.020s\n",
+  "decisions": {
+    "S6-F": "GO for bounded analytical scope",
+    "hardware_claims": "NOT_ESTABLISHED",
+    "macOS": "BLOCKED_EXTERNAL",
+    "public_release": "NO-GO: unsigned/unpublished, no release approval",
+    "S6-G/H": "unstarted"
+  },
+  "legacy_cli": {
+    "foundation": {
+      "complete": true,
+      "cases": 31
+    },
+    "decoder": {
+      "complete": true,
+      "cases": 19
+    }
+  }
+}

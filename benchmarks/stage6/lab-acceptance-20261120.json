@@ -1,0 +1,962 @@
+{
+  "schema": "quell-stage6-gh-acceptance-v1",
+  "raw_evidence": "%TEMP%\\quell-s6gh-20261120",
+  "tests": {
+    "core-unit-final": {
+      "run": 1053,
+      "output": 2314,
+      "pass": 1051,
+      "skip": 2
+    },
+    "core-race-final": {
+      "run": 1053,
+      "output": 2314,
+      "pass": 1051,
+      "skip": 2
+    },
+    "wrapper-unit": {
+      "run": 1,
+      "output": 2,
+      "pass": 1
+    },
+    "wrapper-race": {
+      "run": 1,
+      "output": 2,
+      "pass": 1
+    }
+  },
+  "frontend": {
+    "passed": 80,
+    "failed": 0,
+    "files": 28
+  },
+  "browser": [
+    {
+      "width": 390,
+      "geometry": true,
+      "selectedCaseHandoff": true,
+      "resourceHandoff": 102,
+      "assurance": true,
+      "saveImportReplay": true,
+      "tamperRejected": true,
+      "cancellationRecovery": true,
+      "phases": 6,
+      "processRSS": true,
+      "visibleKeyboardFocus": true,
+      "selectedAxeViolations": 0
+    },
+    {
+      "width": 1440,
+      "geometry": true,
+      "selectedCaseHandoff": true,
+      "resourceHandoff": 102,
+      "assurance": true,
+      "saveImportReplay": true,
+      "tamperRejected": true,
+      "cancellationRecovery": true,
+      "phases": 6,
+      "processRSS": true,
+      "visibleKeyboardFocus": true,
+      "selectedAxeViolations": 0
+    }
+  ],
+  "git": {
+    "quell": {
+      "index_hash": "f48769c3b446101605c9f98c1f451549801aab92",
+      "head": "70fb0295a4cd6d6a2166ad1765bd9facafb57782",
+      "status": [
+        "M  README.md",
+        "M  SECURITY.md",
+        "MM analysis/analysis.go",
+        "AM analysis/batch.go",
+        "A  analysis/controlled_diff_test.go",
+        "AM analysis/diff.go",
+        "A  analysis/diff_test.go",
+        "A  analysis/group.go",
+        "A  analysis/reverse_bench_test.go",
+        "A  analysis/stage2_batch_test.go",
+        "A  benchmarks/results/20261114T073651.457382800Z.json",
+        "A  benchmarks/results/20261114T073712.640915700Z.json",
+        "A  benchmarks/results/latest.json",
+        "AM capabilities.yaml",
+        "MM cmd/quell/analysiscmd.go",
+        "AM cmd/quell/benchcmd.go",
+        "A  cmd/quell/capabilities.go",
+        "MM cmd/quell/compile.go",
+        "A  cmd/quell/devices.go",
+        " M cmd/quell/fmt.go",
+        "M  cmd/quell/inspect.go",
+        " M cmd/quell/lspcmd.go",
+        "MM cmd/quell/main.go",
+        "A  cmd/quell/mvp_acceptance_test.go",
+        " M cmd/quell/pkgcmd.go",
+        "MM cmd/quell/root.go",
+        " M cmd/quell/run.go",
+        "MM cmd/quell/serve.go",
+        "MM cmd/quell/simulatecmd.go",
+        "A  cmd/quell/stage2api.go",
+        "A  cmd/quell/stage2cmd.go",
+        "A  cmd/quell/versioncmd.go",
+        "AM compile/artifact_cache.go",
+        "A  compile/artifact_cache_test.go",
+        "A  compile/capabilities_test.go",
+        "MM compile/compile.go",
+        "AM compile/features.go",
+        " M compile/identity.go",
+        " M compile/options_test.go",
+        "A  compile/routing_test.go",
+        " M compile/verifyopt.go",
+        " M compile/verifyopt_test.go",
+        "AM device/device.go",
+        "A  device/device_test.go",
+        "AM docs/QUELL_MVP_RC.md",
+        "A  docs/QUELL_OPEN_CORE_RECOMMENDATION.md",
+        "AM docs/QUELL_STAGE2_BASELINE.md",
+        "A  docs/QUELL_STAGE2_CLOSURE.md",
+        "A  docs/QUELL_STAGE2_FINAL_ACCEPTANCE.md",
+        "AM docs/QUELL_STAGE2_IMPLEMENTATION.md",
+        "AM docs/mvp-acceptance.ps1",
+        "A  format/examples_test.go",
+        " M format/format.go",
+        "A  internal/bench/harness.go",
+        "A  internal/bench/harness_test.go",
+        "AM internal/bench/qiskit_suite.py",
+        "AM internal/bench/sentinel.go",
+        "A  internal/bench/sentinel_test.go",
+        "AM internal/bench/suite.go",
+        "A  internal/bench/variational_test.go",
+        "A  internal/bench/workloads.go",
+        " M internal/check/array.go",
+        " M internal/check/check.go",
+        " M internal/check/check_flow.go",
+        " M internal/check/check_fn.go",
+        " M internal/check/check_if.go",
+        " M internal/cudaq/emit.go",
+        "AM internal/cudaq/gpu.go",
+        "A  internal/cudaq/gpu_test.go",
+        "MM internal/cudaq/probe.go",
+        "AM internal/engine/decide.go",
+        "A  internal/engine/decide_test.go",
+        " M internal/engine/engine.go",
+        " M internal/engine/external.go",
+        " M internal/engine/stabilizer.go",
+        "A  internal/optimizer/directed_test.go",
+        "A  internal/optimizer/explain.go",
+        "A  internal/optimizer/explain_test.go",
+        "AM internal/optimizer/levels.go",
+        "A  internal/optimizer/levels_test.go",
+        "A  internal/optimizer/report.go",
+        "MM internal/optimizer/route.go",
+        "AM internal/optimizer/route_lookahead.go",
+        "A  internal/optimizer/route_lookahead_test.go",
+        "AM internal/optimizer/route_sabre.go",
+        "A  internal/optimizer/route_sabre_test.go",
+        "AM internal/optimizer/routing.go",
+        "M  internal/optimizer/target.go",
+        " M internal/parser/array.go",
+        " M internal/parser/expr.go",
+        " M internal/parser/fn.go",
+        " M internal/parser/if.go",
+        " M internal/parser/ifstmt.go",
+        " M internal/parser/imports.go",
+        " M internal/parser/loop.go",
+        " M internal/parser/parser.go",
+        " M internal/parser/quantum.go",
+        "M  internal/provenance/chain.go",
+        "M  internal/provenance/chain_test.go",
+        "M  internal/provenance/record.go",
+        "M  internal/topology/topology.go",
+        " M lsp/features_test.go",
+        " M lsp/lsp.go",
+        " M lsp/packages.go",
+        " M lsp/packages_test.go",
+        " M pkgmgr/lock.go",
+        " M pkgmgr/pkgmgr.go",
+        " M pkgmgr/sync.go",
+        "AM simulate/adjoint.go",
+        "A  simulate/cache.go",
+        " M simulate/expect.go",
+        "MM simulate/noise.go",
+        "A  simulate/phaseflip_test.go",
+        "AM simulate/prepared.go",
+        "A  simulate/prepared_test.go",
+        "A  simulate/resources.go",
+        "AM simulate/reverse_adjoint.go",
+        "A  simulate/sample_test.go",
+        "A  simulate/sampling_bench_test.go",
+        "A  simulate/seed_test.go",
+        "MM simulate/simulate.go",
+        "A  simulate/sweep.go",
+        "?? .github/workflows/stage3-archive.yml",
+        "?? analysis/cancel_test.go",
+        "?? assurance/",
+        "?? benchmarks/results/20261114T050903.000000000Z.json",
+        "?? benchmarks/results/20261114T055315.483701100Z.json",
+        "?? benchmarks/results/20261114T055347.332337400Z.json",
+        "?? benchmarks/results/20261114T073256.374025100Z.json",
+        "?? benchmarks/results/20261114T073436.796933000Z.json",
+        "?? benchmarks/results/20261114T073526.741960800Z.json",
+        "?? benchmarks/stage4/",
+        "?? benchmarks/stage5/",
+        "?? benchmarks/stage6/",
+        "?? cmd/quell/assurance.go",
+        "?? cmd/quell/assurance_test.go",
+        "?? cmd/quell/portable.go",
+        "?? cmd/quell/portable_http.go",
+        "?? cmd/quell/portable_http_test.go",
+        "?? cmd/quell/project.go",
+        "?? cmd/quell/project_test.go",
+        "?? cmd/quell/qec.go",
+        "?? cmd/quell/qec_test.go",
+        "?? compile/cancel_test.go",
+        "?? device/reset_capability_test.go",
+        "?? docs/QUELL_ARCHITECTURE_CURRENT.md",
+        "?? docs/QUELL_ARCHITECTURE_TARGET.md",
+        "?? docs/QUELL_BENCHMARK_PLAN.md",
+        "?? docs/QUELL_CAPABILITY_MATRIX.md",
+        "?? docs/QUELL_COMPILER_EXTENSION_ADR.md",
+        "?? docs/QUELL_DOCUMENTATION_GAPS.md",
+        "?? docs/QUELL_HYBRID_CPU_GPU_QPU_ADR.md",
+        "?? docs/QUELL_LOGICAL_QEC_ROADMAP.md",
+        "?? docs/QUELL_NEXT_IMPLEMENTATION_PLAN.md",
+        "?? docs/QUELL_P25_EXECUTION.md",
+        "?? docs/QUELL_P2_IMPLEMENTATION_STATUS.md",
+        "?? docs/QUELL_P2_NEXT_EXECUTION.md",
+        "?? docs/QUELL_PUBLIC_REPO_AUDIT.md",
+        "?? docs/QUELL_REPRODUCIBILITY_ADR.md",
+        "?? docs/QUELL_STAGE3_FINAL_ACCEPTANCE.md",
+        "?? docs/QUELL_STAGE3_FINAL_CLOSURE.md",
+        "?? docs/QUELL_STAGE3_FINAL_REPORT.md",
+        "?? docs/QUELL_STAGE3_INSTALL.md",
+        "?? docs/QUELL_STAGE4_IMPLEMENTATION.md",
+        "?? docs/QUELL_STAGE5_ARCHITECTURE.md",
+        "?? docs/QUELL_STAGE5_BENCHMARKS.md",
+        "?? docs/QUELL_STAGE5_FINAL_ACCEPTANCE.md",
+        "?? docs/QUELL_STAGE5_IMPLEMENTATION.md",
+        "?? docs/QUELL_STAGE6_ARCHITECTURE.md",
+        "?? docs/QUELL_STAGE6_FINAL_ACCEPTANCE.md",
+        "?? docs/QUELL_STAGE6_IMPLEMENTATION.md",
+        "?? docs/QUELL_STAGE6_RESOURCE_ESTIMATION.md",
+        "?? docs/QUELL_TARGET_PROFILE_ADR.md",
+        "?? editors/",
+        "?? examples/apps/",
+        "?? examples/qec/",
+        "?? internal/bench/assurance_test.go",
+        "?? internal/bench/measurement.go",
+        "?? internal/bench/portable.go",
+        "?? internal/bench/single.go",
+        "?? internal/bench/transition.go",
+        "?? internal/bench/transition_test.go",
+        "?? internal/check/symbols.go",
+        "?? internal/cudaq/__pycache__/",
+        "?? internal/cudaq/cpu.go",
+        "?? internal/cudaq/cpu_test.go",
+        "?? internal/cudaq/identity.py",
+        "?? internal/cudaq/identity_test.py",
+        "?? internal/engine/__pycache__/",
+        "?? internal/engine/cancel_test.go",
+        "?? internal/engine/contract.go",
+        "?? internal/engine/cpu.go",
+        "?? internal/engine/cpu.py",
+        "?? internal/engine/cuquantum.go",
+        "?? internal/engine/cuquantum.py",
+        "?? internal/engine/cuquantum_numeric_test.py",
+        "?? internal/engine/cuquantum_test.go",
+        "?? internal/engine/environment.go",
+        "?? internal/engine/instrument.go",
+        "?? internal/engine/instrument_test.go",
+        "?? internal/engine/portable.go",
+        "?? internal/engine/python_output_test.go",
+        "?? internal/engine/stabilizer_ir_test.go",
+        "?? internal/engine/stabilizer_phase_test.go",
+        "?? internal/engine/version.go",
+        "?? internal/optimizer/dynamic_routing.go",
+        "?? internal/optimizer/parameter_native_test.go",
+        "?? internal/parser/expression_location.go",
+        "?? internal/parser/expression_location_test.go",
+        "?? lsp/macro_index.go",
+        "?? lsp/macro_index_test.go",
+        "?? lsp/symbols.go",
+        "?? lsp/text_sync.go",
+        "?? pkgmgr/offline_test.go",
+        "?? pkgmgr/restore.go",
+        "?? portable/",
+        "?? qec/",
+        "?? simulate/amplitude_channel_test.go",
+        "?? simulate/kernel_cancel_test.go",
+        "?? simulate/noise_finite_test.go",
+        "?? simulate/sampling_strategy_test.go",
+        "?? tools/"
+      ]
+    },
+    "quell-cli": {
+      "index_hash": "adc8424a01110ffccec4ba54020a63169f81f377",
+      "head": "0ed9ca5b7a63b24a58a53a67cc4c41d68568e71c",
+      "status": [
+        " M README.md",
+        "M  root.go",
+        "M  simulatecmd.go"
+      ]
+    },
+    "qubitlabs-platform": {
+      "index_hash": "6c19725adf7e689c477932611b9dcc4d7864eccb",
+      "head": "0c52e54378a238fd9286a4b8dede744f710066fc",
+      "status": [
+        " M Makefile",
+        " M api/.env.example",
+        " M api/cmd/server/main.go",
+        " M api/internal/admin/handler.go",
+        " M api/internal/admin/roster.go",
+        " M api/internal/auth/handler.go",
+        " M api/internal/auth/handoff.go",
+        " M api/internal/auth/hibernate.go",
+        " M api/internal/auth/pin.go",
+        " M api/internal/auth/security_questions.go",
+        " M api/internal/cloudexec/handler.go",
+        " M api/internal/customquizzes/handler.go",
+        " M api/internal/exercises/handler.go",
+        " M api/internal/quizzes/handler.go",
+        " M public/sitemap.xml",
+        " M scripts/generate-sitemap.test.js",
+        " M src/App.jsx",
+        " M src/chapters/QuellIntro.jsx",
+        " M src/components/Account.jsx",
+        " M src/components/Docs.jsx",
+        " M src/components/Enterprise.jsx",
+        " M src/components/Exercise.jsx",
+        " M src/components/Home.jsx",
+        " M src/components/Learn.jsx",
+        " M src/components/Quiz.jsx",
+        " M src/components/ResetPassword.jsx",
+        " M src/components/SignupGate.jsx",
+        " M src/components/StartHere.jsx",
+        " M src/components/TopBar.jsx",
+        " M src/components/Trust.jsx",
+        " M src/components/VerifyEmail.jsx",
+        " M src/context/AuthContext.jsx",
+        " M src/data/chapters.js",
+        " M src/index.css",
+        " M src/lib/access.js",
+        " M src/lib/access.test.js",
+        " M src/quell/QuellSite.jsx",
+        " M src/quell/lessons.js",
+        " M src/quell/quellHub.css",
+        " M vitest.config.js",
+        "?? api/internal/auth/email_codes.go",
+        "?? api/internal/auth/signup_flow.go",
+        "?? api/internal/auth/signup_flow_test.go",
+        "?? api/internal/mailer/",
+        "?? api/internal/migrations/sql/0047_signup_intents.sql",
+        "?? api/internal/migrations/sql/0048_email_verification.sql",
+        "?? docs/adr/",
+        "?? docs/p7r-backup-restore.md",
+        "?? docs/p7r-incident.md",
+        "?? docs/p7r-operator-runbook.md",
+        "?? docs/p7r-secret-rotation.md",
+        "?? scripts/signup-dev.sh",
+        "?? src/quell/AssuranceCandidates.test.jsx",
+        "?? src/quell/AssurancePanel.jsx",
+        "?? src/quell/AssurancePanel.test.jsx",
+        "?? src/quell/LabViews.jsx",
+        "?? src/quell/LabViews.test.jsx",
+        "?? src/quell/LogicalLab.jsx",
+        "?? src/quell/LogicalLab.test.jsx",
+        "?? src/quell/PortableExecutionTools.jsx",
+        "?? src/quell/PortableExecutionTools.test.jsx",
+        "?? src/quell/PortablePanel.jsx",
+        "?? src/quell/PortablePanel.test.jsx",
+        "?? src/quell/QECDecodeResults.jsx",
+        "?? src/quell/QECDecodeResults.test.jsx",
+        "?? src/quell/QECGeometry.jsx",
+        "?? src/quell/QECPanel.jsx",
+        "?? src/quell/QECPanel.test.jsx",
+        "?? src/quell/QECResourcePanel.jsx",
+        "?? src/quell/QECResourcePanel.test.jsx",
+        "?? src/quell/Stage2Panel.jsx",
+        "?? src/quell/capabilities.js",
+        "?? src/quell/capabilities.test.js",
+        "?? src/quell/reports.js",
+        "?? src/quell/reports.test.js"
+      ]
+    }
+  },
+  "binary_sha256": "4b8c0e51ee6d5034497b5cef3ab9dc6b408b1e29f19dc9e535188fcd899bfc5a",
+  "archives": [
+    {
+      "name": "quell_dca1bbb481b1_linux_amd64.tar.gz",
+      "sha256": "91f2b87afddfda902fb73596bee4e607fb861203a164ae2bac5952dcb3ca9a9d",
+      "metadata": {
+        "schema": "quell-distribution-v1",
+        "source_base": "70fb0295a4cd6d6a2166ad1765bd9facafb57782",
+        "source_sha256": "dca1bbb481b1d3afe7a1512db89a0670e302c51ffc0a2520f63d5975531a7aad",
+        "target": "linux/amd64",
+        "flags": [
+          "-mod=readonly",
+          "-trimpath",
+          "-buildvcs=false"
+        ],
+        "cgo_enabled": false,
+        "signature": "unsigned",
+        "binary_sha256": "61b656d76ccc9778b643f8bb0e7cc3142f877b5d41a7b3541931187b44661fc6",
+        "modules": [
+          "github.com/magnobit/quell",
+          "github.com/cpuguy83/go-md2man/v2 v2.0.6",
+          "github.com/inconshreveable/mousetrap v1.1.0",
+          "github.com/russross/blackfriday/v2 v2.1.0",
+          "github.com/spf13/cobra v1.10.2",
+          "github.com/spf13/pflag v1.0.9",
+          "go.yaml.in/yaml/v3 v3.0.4",
+          "gopkg.in/check.v1 v0.0.0-20161208181325-20d25e280405",
+          "gopkg.in/yaml.v3 v3.0.1"
+        ],
+        "build_info": [
+          "\tpath\tgithub.com/magnobit/quell/cmd/quell",
+          "\tmod\tgithub.com/magnobit/quell\t(devel)\t",
+          "\tdep\tgithub.com/spf13/cobra\tv1.10.2\th1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=",
+          "\tdep\tgithub.com/spf13/pflag\tv1.0.9\th1:9exaQaMOCwffKiiiYk6/BndUBv+iRViNW+4lEMi0PvY=",
+          "\tdep\tgopkg.in/yaml.v3\tv3.0.1\th1:fxVm/GzAzEWqLHuvctI91KS9hhNmmWOoWu0XTYJS7CA=",
+          "\tbuild\t-buildmode=exe",
+          "\tbuild\t-compiler=gc",
+          "\tbuild\t-trimpath=true",
+          "\tbuild\tDefaultGODEBUG=cryptocustomrand=1,tlssecpmlkem=0,urlstrictcolons=0",
+          "\tbuild\tCGO_ENABLED=0",
+          "\tbuild\tGOARCH=amd64",
+          "\tbuild\tGOOS=linux",
+          "\tbuild\tGOAMD64=v1"
+        ],
+        "notices_sha256": "2611d1324317183abb7bbc28070d81d858a4f726e141ecf1f1380f393e2c98c3"
+      },
+      "contents": [
+        "BUILD.json",
+        "INSTALL.md",
+        "LICENSE",
+        "THIRD_PARTY_NOTICES.txt",
+        "bell.quell",
+        "quell"
+      ]
+    },
+    {
+      "name": "quell_dca1bbb481b1_linux_arm64.tar.gz",
+      "sha256": "180944f05e25e325f399339c520fa51238d4107f896019f14782a25b3e461ec5",
+      "metadata": {
+        "schema": "quell-distribution-v1",
+        "source_base": "70fb0295a4cd6d6a2166ad1765bd9facafb57782",
+        "source_sha256": "dca1bbb481b1d3afe7a1512db89a0670e302c51ffc0a2520f63d5975531a7aad",
+        "target": "linux/arm64",
+        "flags": [
+          "-mod=readonly",
+          "-trimpath",
+          "-buildvcs=false"
+        ],
+        "cgo_enabled": false,
+        "signature": "unsigned",
+        "binary_sha256": "6fd860493e4191982a1c8c22cb54f636b3494d907c2d3185fe8d7c3883ce65c7",
+        "modules": [
+          "github.com/magnobit/quell",
+          "github.com/cpuguy83/go-md2man/v2 v2.0.6",
+          "github.com/inconshreveable/mousetrap v1.1.0",
+          "github.com/russross/blackfriday/v2 v2.1.0",
+          "github.com/spf13/cobra v1.10.2",
+          "github.com/spf13/pflag v1.0.9",
+          "go.yaml.in/yaml/v3 v3.0.4",
+          "gopkg.in/check.v1 v0.0.0-20161208181325-20d25e280405",
+          "gopkg.in/yaml.v3 v3.0.1"
+        ],
+        "build_info": [
+          "\tpath\tgithub.com/magnobit/quell/cmd/quell",
+          "\tmod\tgithub.com/magnobit/quell\t(devel)\t",
+          "\tdep\tgithub.com/spf13/cobra\tv1.10.2\th1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=",
+          "\tdep\tgithub.com/spf13/pflag\tv1.0.9\th1:9exaQaMOCwffKiiiYk6/BndUBv+iRViNW+4lEMi0PvY=",
+          "\tdep\tgopkg.in/yaml.v3\tv3.0.1\th1:fxVm/GzAzEWqLHuvctI91KS9hhNmmWOoWu0XTYJS7CA=",
+          "\tbuild\t-buildmode=exe",
+          "\tbuild\t-compiler=gc",
+          "\tbuild\t-trimpath=true",
+          "\tbuild\tDefaultGODEBUG=cryptocustomrand=1,tlssecpmlkem=0,urlstrictcolons=0",
+          "\tbuild\tCGO_ENABLED=0",
+          "\tbuild\tGOARCH=arm64",
+          "\tbuild\tGOOS=linux",
+          "\tbuild\tGOARM64=v8.0"
+        ],
+        "notices_sha256": "2611d1324317183abb7bbc28070d81d858a4f726e141ecf1f1380f393e2c98c3"
+      },
+      "contents": [
+        "BUILD.json",
+        "INSTALL.md",
+        "LICENSE",
+        "THIRD_PARTY_NOTICES.txt",
+        "bell.quell",
+        "quell"
+      ]
+    },
+    {
+      "name": "quell_dca1bbb481b1_windows_amd64.zip",
+      "sha256": "7a91d8736c906b8c4a5ba1cfcbdf8fb670f2bf0947ebe0637d7529956b90edcc",
+      "metadata": {
+        "schema": "quell-distribution-v1",
+        "source_base": "70fb0295a4cd6d6a2166ad1765bd9facafb57782",
+        "source_sha256": "dca1bbb481b1d3afe7a1512db89a0670e302c51ffc0a2520f63d5975531a7aad",
+        "target": "windows/amd64",
+        "flags": [
+          "-mod=readonly",
+          "-trimpath",
+          "-buildvcs=false"
+        ],
+        "cgo_enabled": false,
+        "signature": "unsigned",
+        "binary_sha256": "9780c59331e75ee399e6103fd15927fddd4d827b64c8ccc2b5dc7dbc94b5dd0f",
+        "modules": [
+          "github.com/magnobit/quell",
+          "github.com/cpuguy83/go-md2man/v2 v2.0.6",
+          "github.com/inconshreveable/mousetrap v1.1.0",
+          "github.com/russross/blackfriday/v2 v2.1.0",
+          "github.com/spf13/cobra v1.10.2",
+          "github.com/spf13/pflag v1.0.9",
+          "go.yaml.in/yaml/v3 v3.0.4",
+          "gopkg.in/check.v1 v0.0.0-20161208181325-20d25e280405",
+          "gopkg.in/yaml.v3 v3.0.1"
+        ],
+        "build_info": [
+          "\tpath\tgithub.com/magnobit/quell/cmd/quell",
+          "\tmod\tgithub.com/magnobit/quell\t(devel)\t",
+          "\tdep\tgithub.com/inconshreveable/mousetrap\tv1.1.0\th1:wN+x4NVGpMsO7ErUn/mUI3vEoE6Jt13X2s0bqwp9tc8=",
+          "\tdep\tgithub.com/spf13/cobra\tv1.10.2\th1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=",
+          "\tdep\tgithub.com/spf13/pflag\tv1.0.9\th1:9exaQaMOCwffKiiiYk6/BndUBv+iRViNW+4lEMi0PvY=",
+          "\tdep\tgopkg.in/yaml.v3\tv3.0.1\th1:fxVm/GzAzEWqLHuvctI91KS9hhNmmWOoWu0XTYJS7CA=",
+          "\tbuild\t-buildmode=exe",
+          "\tbuild\t-compiler=gc",
+          "\tbuild\t-trimpath=true",
+          "\tbuild\tDefaultGODEBUG=cryptocustomrand=1,tlssecpmlkem=0,urlstrictcolons=0",
+          "\tbuild\tCGO_ENABLED=0",
+          "\tbuild\tGOARCH=amd64",
+          "\tbuild\tGOOS=windows",
+          "\tbuild\tGOAMD64=v1"
+        ],
+        "notices_sha256": "0d2ffd992d4372fa3820a591e8c627163209bfd4bf1dbfa7974e53372dc2eaae"
+      },
+      "contents": [
+        "BUILD.json",
+        "INSTALL.md",
+        "LICENSE",
+        "THIRD_PARTY_NOTICES.txt",
+        "bell.quell",
+        "quell.exe"
+      ]
+    }
+  ],
+  "platforms": {
+    "windows": {
+      "complete": true,
+      "cases": 17,
+      "emulated": false,
+      "exit_codes": [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        0,
+        0
+      ]
+    },
+    "linux-amd64": {
+      "complete": true,
+      "cases": 17,
+      "emulated": false,
+      "exit_codes": [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        0,
+        0
+      ]
+    },
+    "linux-arm64": {
+      "complete": true,
+      "cases": 17,
+      "emulated": true,
+      "exit_codes": [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        0,
+        0
+      ]
+    }
+  },
+  "legacy_cli": {
+    "foundation": {
+      "complete": true,
+      "cases": 31
+    },
+    "decoder": {
+      "complete": true,
+      "cases": 19
+    },
+    "resource": {
+      "complete": true,
+      "cases": 19
+    }
+  },
+  "source_files": [
+    {
+      "path": "D:\\Project Ideas\\magnobit\\quell\\qec\\sweep.go",
+      "sha256": "683469fe078beeb637705ea83638842616327835457e665302469d3c815733aa"
+    },
+    {
+      "path": "D:\\Project Ideas\\magnobit\\quell\\qec\\assurance.go",
+      "sha256": "c4ac15e80b16975d6892fa7fe79443edd797b0586d655a6c02215567395fba10"
+    },
+    {
+      "path": "D:\\Project Ideas\\magnobit\\quell\\qec\\assurance_reference.go",
+      "sha256": "d949771c2b810fbb9a47427d69ed662cd60ac6ecbd5d15d44154b6c073b00cc9"
+    },
+    {
+      "path": "D:\\Project Ideas\\magnobit\\quell\\qec\\assurance_resources.go",
+      "sha256": "1169ed308ec9eacb7bacf468703b67220fd9de17682bbf1a2b06226e50b64d1f"
+    },
+    {
+      "path": "D:\\Project Ideas\\magnobit\\quell\\qec\\assurance_test.go",
+      "sha256": "735599ca803559b2639c9f584169cfe5345f1567d2b6114ca4da46c25eaa6c4a"
+    },
+    {
+      "path": "D:\\Project Ideas\\magnobit\\quell\\qec\\profile.go",
+      "sha256": "72cf3fbc1020d08a75a4a636b9ab7d0b42401adae06527de26f1ea8434b2e708"
+    },
+    {
+      "path": "D:\\Project Ideas\\magnobit\\quell\\qec\\rss_windows.go",
+      "sha256": "82984e9cad56d1016269fc6f9d89814bd798ef14807cbc38cf8b8db395623a83"
+    },
+    {
+      "path": "D:\\Project Ideas\\magnobit\\quell\\qec\\rss_linux.go",
+      "sha256": "7c17f070c99bbee6930bffc94898ee378edb084f55f173efe6d90bda50d1cb8b"
+    },
+    {
+      "path": "D:\\Project Ideas\\magnobit\\quell\\qec\\rss_other.go",
+      "sha256": "a186fb422118aa515dd4eab8ff00db64a82d6c368e3d1a39b11fecc208f0c67b"
+    },
+    {
+      "path": "D:\\Project Ideas\\magnobit\\quell\\qec\\resources_test.go",
+      "sha256": "575f53b450bd0fd5bfb1366fa069e1a7c86d993bdaf85ce326fdc78b6e6b3513"
+    },
+    {
+      "path": "D:\\Project Ideas\\magnobit\\quell\\qec\\experiment.go",
+      "sha256": "4d6619f7e648074b9b78a3e67f43de35dd10cbc6de14cd6d62a8e9ee965d57dc"
+    },
+    {
+      "path": "D:\\Project Ideas\\magnobit\\quell\\qec\\code.go",
+      "sha256": "c478757eb93c7f030087aee79b09f6367b0efdb4b625208e8a77c1cabe8a8486"
+    },
+    {
+      "path": "D:\\Project Ideas\\magnobit\\quell\\cmd\\quell\\qec.go",
+      "sha256": "ec995a05b6427f3260860b7f7a9c7fb158053fe10e30a5d723e208f01f0d33bb"
+    },
+    {
+      "path": "D:\\Project Ideas\\magnobit\\quell\\cmd\\quell\\qec_test.go",
+      "sha256": "7a0b4c0710f3d459b7978436535e4613cbbf58bd0c5622a2ac7b6cc57493e32d"
+    },
+    {
+      "path": "D:\\Project Ideas\\magnobit\\quell\\examples\\qec\\sweep.json",
+      "sha256": "fbab5a09395e263a6aa0c615e588c1f0a96e57892d06203c8e1d8e7856c29947"
+    },
+    {
+      "path": "D:\\Project Ideas\\magnobit\\quell\\examples\\qec\\assurance.json",
+      "sha256": "ae4424f957178221f00294e31aa032f0a2cdafbd33594e0a3c84d0e1a4b0870b"
+    },
+    {
+      "path": "D:\\Project Ideas\\magnobit\\quell\\examples\\qec\\profile.json",
+      "sha256": "4aa2caa875b3358da72bf8ad2673cb78c8bb5aab571a5d4ff2cf26832a8c4893"
+    },
+    {
+      "path": "D:\\Project Ideas\\magnobit\\quell\\tools\\accept_quell_lab.py",
+      "sha256": "f85518599f6a3b94b1ab0604cc3fa6c71bf2ebd5c738ed8db841c7367a3a54fe"
+    },
+    {
+      "path": "D:\\Project Ideas\\magnobit\\quell\\tools\\accept_quell_lab.cjs",
+      "sha256": "9ad5eaa97c7ba6f75083b0dee4c6c569405e18fc7c0a4406959830d608b1d4af"
+    },
+    {
+      "path": "D:\\Project Ideas\\magnobit\\quell\\tools\\accept_quell_lab_editor.py",
+      "sha256": "b207276bae8eb4ffb9456779d3f05eec5e7dbbd29a4540908669463ae05ef323"
+    },
+    {
+      "path": "D:\\Project Ideas\\magnobit\\quell\\tools\\accept_quell_lab_editor.cjs",
+      "sha256": "bb6893dccee6dd4dc8697c7cfd24e477e64bd8598fdc92f2f629a893a22fffa0"
+    },
+    {
+      "path": "D:\\Project Ideas\\magnobit\\qubitlabs-platform\\src\\quell\\LogicalLab.jsx",
+      "sha256": "eef1a2b4e26f42c599b6e86dab1ea5c461e0bdf1d0fdde4357aea61ccc840e80"
+    },
+    {
+      "path": "D:\\Project Ideas\\magnobit\\qubitlabs-platform\\src\\quell\\LogicalLab.test.jsx",
+      "sha256": "0d47fb0c2188c0b295b8db97c1c63550fa49fcfaba74cae41b24ddf9356f8172"
+    },
+    {
+      "path": "D:\\Project Ideas\\magnobit\\qubitlabs-platform\\src\\quell\\QECGeometry.jsx",
+      "sha256": "5957089e5906acfdac962ff37ef95b46e937da449361a0c0ea12cc91226d3ac3"
+    },
+    {
+      "path": "D:\\Project Ideas\\magnobit\\qubitlabs-platform\\src\\quell\\QECPanel.jsx",
+      "sha256": "d02310ba1654d8b7f74947dabde2081b08d40a93418e6bc61764b9e75cbcbb82"
+    },
+    {
+      "path": "D:\\Project Ideas\\magnobit\\qubitlabs-platform\\src\\quell\\QECResourcePanel.jsx",
+      "sha256": "d602ae83ab23272b82dfe07f5d7556c5b7998f7846b0a846b67aabd05afe4d0f"
+    },
+    {
+      "path": "D:\\Project Ideas\\magnobit\\qubitlabs-platform\\src\\quell\\QECDecodeResults.jsx",
+      "sha256": "45e7c87cd9a999caf39270a8ee81f3c65fcc750226da1134690d5ab8a4ffce60"
+    },
+    {
+      "path": "D:\\Project Ideas\\magnobit\\qubitlabs-platform\\src\\quell\\LabViews.jsx",
+      "sha256": "e90ef0fa942e966272038cb620288e1104abf69fdc559ba12e9e2ec92c65e6c8"
+    },
+    {
+      "path": "D:\\Project Ideas\\magnobit\\qubitlabs-platform\\src\\quell\\quellHub.css",
+      "sha256": "d70e1d73548a0bd723bec717ba9c78a583f889b334ba010c7c91b49a22dff794"
+    }
+  ],
+  "installed_vsix": {
+    "pass": true,
+    "vscode": "1.146.0",
+    "installedExtension": "0.1.0",
+    "extensionPath": "%TEMP%\\quell-s6gh-20261120\\editor-certified\\extensions\\magnobit.quell-local-0.1.0",
+    "completions": 3,
+    "physicalPreparationCommands": [
+      "check",
+      "run",
+      "test",
+      "build"
+    ],
+    "editorHostCLI": [
+      "qec sweep",
+      "qec sweep-replay",
+      "qec resources"
+    ],
+    "sourceLanguageUnchanged": true,
+    "resourceQubits": 102,
+    "resourceCycles": 28,
+    "vsix_sha256": "0061f90ee26c0459e55efae054154990634e7ec5d00376bfbe8cc23aa4895475",
+    "signature": "unsigned",
+    "notice_files": [
+      "extension/LICENSE.txt",
+      "extension/node_modules/vscode-languageclient/License.txt",
+      "extension/node_modules/minimatch/LICENSE",
+      "extension/node_modules/semver/LICENSE",
+      "extension/node_modules/vscode-languageserver-protocol/License.txt",
+      "extension/node_modules/vscode-languageserver-protocol/thirdpartynotices.txt",
+      "extension/node_modules/brace-expansion/LICENSE",
+      "extension/node_modules/vscode-jsonrpc/License.txt",
+      "extension/node_modules/vscode-jsonrpc/thirdpartynotices.txt",
+      "extension/node_modules/vscode-languageserver-types/License.txt",
+      "extension/node_modules/vscode-languageserver-types/thirdpartynotices.txt",
+      "extension/node_modules/balanced-match/LICENSE.md"
+    ]
+  },
+  "assurance_semantic_hash": "sha256:2bee8fd207e2d024d768b220e942df79b0198ae9b53a3044cc9e3ba046d8e6dd",
+  "assurance_checksum": "sha256:d44da9b693b8d9264fcd03eeb83538bb4521e687ad527c33c6eedcd3c25f2bf1",
+  "reference_checks": [
+    {
+      "category": "mathematical-reference",
+      "name": "exhaustive repetition patterns",
+      "status": "TESTED",
+      "cases": 80,
+      "detail": "all X patterns n3/5, both decoders; independent majority and residual Pauli checks"
+    },
+    {
+      "category": "mathematical-reference",
+      "name": "exhaustive noisy repetition paths",
+      "status": "TESTED",
+      "cases": 128,
+      "detail": "two noisy rounds plus perfect terminal readout; all 64 observation/final histories, independent 64-path enumeration"
+    },
+    {
+      "category": "mathematical-reference",
+      "name": "surface d3 exhaustive one-sector patterns",
+      "status": "TESTED",
+      "cases": 1024,
+      "detail": "independent enumeration of all 512 data subsets per CSS sector; compares minimum quantized objective, not unique correction or joint Y maximum likelihood"
+    },
+    {
+      "category": "mathematical-reference",
+      "name": "surface spacetime and deterministic correction",
+      "status": "TESTED",
+      "cases": 402,
+      "detail": "306 data X/Y/Z faults and 96 measurement faults at all three rounds in d3/5; spatial/initial/closing boundaries and repeated matching identities"
+    },
+    {
+      "category": "statistical-reference",
+      "name": "binomial interval boundaries",
+      "status": "TESTED",
+      "cases": 2,
+      "detail": "independent Wilson 0/100 upper=.03699349820698568; 2 failures+3 unknown/10 identification [.2,.5], no point estimate"
+    },
+    {
+      "category": "modeled-calculation-reference",
+      "name": "FT resource hand calculations",
+      "status": "TESTED",
+      "cases": 3,
+      "detail": "hypothetical 102 physical qubits/28 cycles/28000ns, 2T/T-depth1, .000170 conditional union; two factories136/23; explicit T edge depth2; no architecture feasibility or hardware guarantee"
+    },
+    {
+      "category": "modeled-estimate",
+      "name": "requested FT resource calculation",
+      "status": "MODEL_ESTIMATE",
+      "cases": 1,
+      "detail": "ASSUMED_WITHIN_TARGET: conditional union sum from user-assumed per-patch-cycle and per-output probabilities; not a validated physical bound or distance recommendation; extra unencoded qubit failure contribution unknown"
+    },
+    {
+      "category": "numerical-preparation",
+      "name": "encoded-state reference",
+      "status": "TESTED_WITH_TOLERANCE",
+      "cases": 1,
+      "detail": "case0 max error 0; dense:TESTED_WITH_TOLERANCE; VerifyIR:PROVEN; PerfAdvisor/ErrorBudget available only for eligible dense preparations; ideal preparation, not noisy QEC verification"
+    },
+    {
+      "category": "numerical-preparation",
+      "name": "existing DifferentialLab",
+      "status": "TESTED_WITH_TOLERANCE",
+      "cases": 1,
+      "detail": "case0; ideal preparation only; existing <=8-qubit limit, not decoder or hardware comparison"
+    },
+    {
+      "category": "numerical-preparation",
+      "name": "encoded-state reference",
+      "status": "TESTED_WITH_TOLERANCE",
+      "cases": 1,
+      "detail": "case1 max error 0; dense:TESTED_WITH_TOLERANCE; VerifyIR:PROVEN; PerfAdvisor/ErrorBudget available only for eligible dense preparations; ideal preparation, not noisy QEC verification"
+    },
+    {
+      "category": "numerical-preparation",
+      "name": "existing DifferentialLab",
+      "status": "TESTED_WITH_TOLERANCE",
+      "cases": 1,
+      "detail": "case1; ideal preparation only; existing <=8-qubit limit, not decoder or hardware comparison"
+    },
+    {
+      "category": "numerical-preparation",
+      "name": "encoded-state reference",
+      "status": "TESTED_WITH_TOLERANCE",
+      "cases": 1,
+      "detail": "case2 max error 2.2204460492503131e-16; dense:TESTED_WITH_TOLERANCE; VerifyIR:PROVEN; PerfAdvisor/ErrorBudget available only for eligible dense preparations; ideal preparation, not noisy QEC verification"
+    },
+    {
+      "category": "numerical-preparation",
+      "name": "existing DifferentialLab",
+      "status": "NOT_ESTABLISHED",
+      "cases": 1,
+      "detail": "case2; ideal preparation only; existing <=8-qubit limit, not decoder or hardware comparison"
+    },
+    {
+      "category": "numerical-preparation",
+      "name": "encoded-state reference",
+      "status": "TESTED_WITH_TOLERANCE",
+      "cases": 1,
+      "detail": "case3 max error 0; dense:NOT_ESTABLISHED: dense preparation validation is bounded to 9 data qubits; VerifyIR:PROVEN; PerfAdvisor/ErrorBudget available only for eligible dense preparations; ideal preparation, not noisy QEC verification"
+    },
+    {
+      "category": "numerical-preparation",
+      "name": "existing DifferentialLab",
+      "status": "NOT_ESTABLISHED",
+      "cases": 1,
+      "detail": "case3; ideal preparation only; existing <=8-qubit limit, not decoder or hardware comparison"
+    },
+    {
+      "category": "statistical",
+      "name": "seeded logical-failure sweeps",
+      "status": "TESTED_WITH_TOLERANCE",
+      "cases": 4,
+      "detail": "actual post-correction X/Z components with per-case nominal confidence intervals; exploratory, not simultaneous bands or threshold evidence"
+    },
+    {
+      "category": "hardware-observation",
+      "name": "physical FT certification",
+      "status": "NOT_ESTABLISHED",
+      "cases": 0,
+      "detail": "no device execution/calibration, circuit-level FT procedure, GPU or hardware threshold claim"
+    }
+  ],
+  "sentinel_actual_pair": {
+    "incomplete": false,
+    "compared": 6,
+    "schema_version": "quell-regression-v1",
+    "baseline": "2026-11-21T02:54:30.0366241Z",
+    "candidate": "2026-11-21T02:54:30.7240328Z",
+    "comparability": "COMPARABLE",
+    "failed": false,
+    "findings": [
+      {
+        "workload": "qec-phase:correction_classification:sha256:3ebf79bbe5ba8329bff18cd8acebb15fc674755a49d5edae23b8639d9f3959cd",
+        "kind": "unstable",
+        "detail": "median increased 78.1% (0.00520072 to 0.0092649 ms)"
+      },
+      {
+        "workload": "qec-phase:complete_experiment:sha256:84b2598080f4e75fe21c9cd274829a21e7b8ab8971c60eeb7d3b3ee682f84fc8",
+        "kind": "unstable",
+        "detail": "median increased 224.9% (0.366367 to 1.19035 ms)"
+      },
+      {
+        "workload": "qec-phase:resource_estimator:sha256:d1b8ef3d747628d4f09356cbaff6ab85b32e00e4eb96b91be56c04723129f8aa",
+        "kind": "unstable",
+        "detail": "median increased 108.2% (0.0511919 to 0.106591 ms)"
+      }
+    ]
+  },
+  "profile_count": 8,
+  "evidence_files": [
+    {
+      "name": "lab-sweep-20261120.json",
+      "sha256": "2cdac13926505b8abdc9444418a8b6df6989f53f4cec4f0101cfc1f75408bc4c"
+    },
+    {
+      "name": "logical-lab-assurance-20261120.json",
+      "sha256": "ab2acbfbe857b35bf25e92351f4112a862ff5fa917d3f55dcee549910c25abcd"
+    },
+    {
+      "name": "lab-profiles-20261120.json",
+      "sha256": "48cf0f61f6b4bbb7c0eb5eaa77dc93ecc7f2887d65f6353573b00171e30a0267"
+    }
+  ],
+  "decisions": {
+    "S6-G": "GO for bounded tested computational scope",
+    "S6-H": "GO for tested Logical Lab scope",
+    "Stage6-local": "GO for documented supported scopes",
+    "physical-fault-tolerance": "NOT_ESTABLISHED",
+    "GPU": "BLOCKED_EXTERNAL",
+    "macOS": "BLOCKED_EXTERNAL",
+    "public-release": "NO-GO: explicit approval/publication and exact wrapper integration remain separate gates"
+  }
+}
