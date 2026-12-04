@@ -86,6 +86,7 @@ func limitationFor(list []knownLimitation, construct string, target Target) *kno
 // reject. None of this touches the live hardware path (target OpenQASM,
 // i.e. QASM3), which supports all of them.
 var gateLimitations = []knownLimitation{
+	{"RESET", "braket", "Braket target does not support RESET"},
 	{"ISWAP", "openqasm2", "not representable in OpenQASM 2.0"},
 	{"CRX", "openqasm2", "not representable in OpenQASM 2.0"},
 	{"CRY", "openqasm2", "not representable in OpenQASM 2.0"},
@@ -124,6 +125,7 @@ func TestGateParity_EveryBuiltinGateCompilesOnEveryTarget(t *testing.T) {
 }
 
 var controlFlowLimitations = []knownLimitation{
+	{"RESET", "braket", "Braket target does not support RESET"},
 	{"WHILE", "openqasm2", "not representable in OpenQASM 2.0"},
 	{"SWITCH", "openqasm2", "not representable in OpenQASM 2.0"},
 	{"PAR", "openqasm2", "not representable in OpenQASM 2.0"},

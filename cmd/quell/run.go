@@ -42,10 +42,14 @@ Local noise models: --noise depolarizing=0.01 (also NOISE in source).`,
   quell run bell.quell --backend ibm --ibm-token $IBM_TOKEN --ibm-device ibm_fez`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if !strings.HasSuffix(args[0], ".quell") {
+			path, err := projectEntry(args[0])
+			if err != nil {
+				return err
+			}
+			if !strings.HasSuffix(path, ".quell") {
 				return fmt.Errorf("expected a .quell file, got: %s", args[0])
 			}
-			circ, err := parser.ParseFile(args[0])
+			circ, err := parser.ParseFile(path)
 			if err != nil {
 				return fmt.Errorf("parse error: %w", err)
 			}
@@ -71,7 +75,7 @@ Local noise models: --noise depolarizing=0.01 (also NOISE in source).`,
 			fmt.Printf("Qubits  : %d\n", circ.NumQubits)
 			fmt.Printf("Gates   : %d\n\n", len(circ.Instructions))
 
-			srcBytes, _ := os.ReadFile(args[0])
+			srcBytes, _ := os.ReadFile(path)
 			return runOnBackend(cfg, circ, string(srcBytes), params, noise)
 		},
 	}

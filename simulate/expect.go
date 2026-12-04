@@ -3,6 +3,7 @@
 package simulate
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"math/cmplx"
@@ -37,23 +38,33 @@ func ExpectationOf(c *parser.Circuit, name string) (float64, error) {
 	if err != nil {
 		return 0, err
 	}
-	return expectObservable(sv, obs), nil
+	return expectObservable(context.Background(), sv, obs)
 }
 
-func expectObservable(sv *StateVector, obs *parser.ObservableDecl) float64 {
+func expectObservable(ctx context.Context, sv *StateVector, obs *parser.ObservableDecl) (float64, error) {
 	if sv == nil || obs == nil {
-		return 0
+		return 0, nil
 	}
 	sum := 0.0
 	for _, term := range obs.Terms {
-		sum += term.Coeff * expectTerm(sv, term.Ops)
+		value, err := expectTerm(ctx, sv, term.Ops)
+		if err != nil {
+			return 0, err
+		}
+		sum += term.Coeff * value
 	}
-	return sum
+	return sum, ctx.Err()
 }
 
-func expectTerm(sv *StateVector, ops []parser.PauliOp) float64 {
-	worked := &StateVector{N: sv.N, dim: sv.dim, amp: append([]complex128(nil), sv.amp...)}
+func expectTerm(ctx context.Context, sv *StateVector, ops []parser.PauliOp) (float64, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	worked := &StateVector{ctx: ctx, N: sv.N, dim: sv.dim, amp: append([]complex128(nil), sv.amp...)}
 	for _, op := range ops {
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
 		switch op.Axis {
 		case "X":
 			worked.X(op.Qubit)
@@ -65,21 +76,31 @@ func expectTerm(sv *StateVector, ops []parser.PauliOp) float64 {
 	}
 	dot := complex(0, 0)
 	for i := range sv.amp {
+		if i&4095 == 0 && ctx.Err() != nil {
+			return 0, ctx.Err()
+		}
 		dot += cmplx.Conj(sv.amp[i]) * worked.amp[i]
 	}
-	return real(dot)
+	return real(dot), ctx.Err()
 }
 
 // ExpectationFromState evaluates a named observable on an already evolved
 // state. Callers that bind PARAM values themselves use this instead of
 // ExpectationOf, which lowers the circuit unbound.
 func ExpectationFromState(sv *StateVector, c *parser.Circuit, name string) (float64, error) {
+	return ExpectationFromStateContext(context.Background(), sv, c, name)
+}
+
+func ExpectationFromStateContext(ctx context.Context, sv *StateVector, c *parser.Circuit, name string) (float64, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
 	if sv == nil || c == nil {
 		return 0, fmt.Errorf("expectation: nil state or circuit")
 	}
 	for i := range c.Observables {
 		if c.Observables[i].Name == name {
-			return expectObservable(sv, &c.Observables[i]), nil
+			return expectObservable(ctx, sv, &c.Observables[i])
 		}
 	}
 	return 0, fmt.Errorf("expectation: unknown observable %q", name)

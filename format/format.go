@@ -188,6 +188,10 @@ func splitCodeComment(raw string) (code, trail string) {
 // formatStatement normalizes one statement's keyword and inter-token
 // whitespace. Argument token content is never modified.
 func formatStatement(code string) string {
+	if parser.ImportLineRe.MatchString(code) {
+		return code
+	}
+
 	tokens := strings.Fields(code)
 	if len(tokens) == 0 {
 		return code

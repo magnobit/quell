@@ -208,6 +208,9 @@ func (st *fnState) infer(e parser.Expr, types map[string]string, from string, li
 			return t, nil
 		}
 		col, end := n.Span()
+		if n.NameLine > 0 {
+			line, col, end = n.NameLine, n.NameColumn, n.NameColumn+len(n.Name)
+		}
 		if st.params[n.Name] {
 			return "", []qerr.Diagnostic{diag(qerr.CodeUnknownIdent, line, col, end,
 				fmt.Sprintf("unknown identifier %q; PARAM %q is a circuit parameter, not a host local", n.Name, n.Name),
@@ -252,8 +255,7 @@ func (st *fnState) infer(e parser.Expr, types map[string]string, from string, li
 			return "", ds
 		}
 		if !conversionOK(n.To, t) {
-			col, end := n.Span()
-			return "", []qerr.Diagnostic{diag(qerr.CodeBadConvert, line, col, end,
+			return "", []qerr.Diagnostic{diagForExpr(qerr.CodeBadConvert, line, n,
 				fmt.Sprintf("cannot convert %s to %s", t, n.To),
 				"Use a conversion listed for this type.")}
 		}
@@ -293,6 +295,9 @@ func (st *fnState) inferCall(n *parser.CallExpr, types map[string]string, from s
 	nameEnd := col + len(n.Name)
 	fn := st.sigs[n.Name]
 	if fn == nil {
+		if n.NameLine > 0 {
+			line, col, nameEnd = n.NameLine, n.NameColumn, n.NameColumn+len(n.Name)
+		}
 		return "", []qerr.Diagnostic{diag(qerr.CodeUnknownFunc, line, col, nameEnd,
 			fmt.Sprintf("unknown function %q", n.Name),
 			"Declare fn "+n.Name+" in this file. Forward calls in the same file are allowed.")}
@@ -310,8 +315,7 @@ func (st *fnState) inferCall(n *parser.CallExpr, types map[string]string, from s
 			return "", ds
 		}
 		if t != fn.Params[i].Type {
-			acol, aend := a.Span()
-			return "", []qerr.Diagnostic{diag(qerr.CodeArgType, line, acol, aend,
+			return "", []qerr.Diagnostic{diagForExpr(qerr.CodeArgType, line, a,
 				fmt.Sprintf("argument %d of %s expects %s, expression has type %s", i+1, fn.Name, fn.Params[i].Type, t),
 				fmt.Sprintf("Convert the argument with %s(...).", fn.Params[i].Type))}
 		}
@@ -530,8 +534,7 @@ func evalCall(n *parser.CallExpr, env *evalEnv, line int) (Value, []qerr.Diagnos
 			return Value{}, ds
 		}
 		if v.Type != fn.Params[i].Type {
-			acol, aend := a.Span()
-			return Value{}, []qerr.Diagnostic{diag(qerr.CodeArgType, line, acol, aend,
+			return Value{}, []qerr.Diagnostic{diagForExpr(qerr.CodeArgType, line, a,
 				fmt.Sprintf("argument %d of %s expects %s, expression has type %s", i+1, fn.Name, fn.Params[i].Type, v.Type),
 				fmt.Sprintf("Convert the argument with %s(...).", fn.Params[i].Type))}
 		}

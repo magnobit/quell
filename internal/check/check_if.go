@@ -29,8 +29,7 @@ func (st *fnState) inferIf(n *parser.IfExpr, types map[string]string, from strin
 		return "", ds
 	}
 	if ct != parser.TypeBool {
-		col, end := n.Cond.Span()
-		return "", []qerr.Diagnostic{diag(qerr.CodeIfCond, n.Line, col, end,
+		return "", []qerr.Diagnostic{diagForExpr(qerr.CodeIfCond, n.Line, n.Cond,
 			fmt.Sprintf("host condition must be bool, got %s", ct),
 			"Compare or convert the condition to bool. This is lowercase host if, not QPU IF.")}
 	}
@@ -134,8 +133,7 @@ func evalIf(n *parser.IfExpr, env *evalEnv, line int) (Value, []qerr.Diagnostic)
 		return Value{}, ds
 	}
 	if cond.Type != parser.TypeBool {
-		col, end := n.Cond.Span()
-		return Value{}, []qerr.Diagnostic{diag(qerr.CodeIfCond, n.Line, col, end,
+		return Value{}, []qerr.Diagnostic{diagForExpr(qerr.CodeIfCond, n.Line, n.Cond,
 			fmt.Sprintf("host condition must be bool, got %s", cond.Type),
 			"Compare or convert the condition to bool. This is lowercase host if, not QPU IF.")}
 	}

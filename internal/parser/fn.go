@@ -5,6 +5,7 @@ package parser
 import (
 	"fmt"
 	"strings"
+	"unicode"
 
 	"github.com/magnobit/quell/qerr"
 )
@@ -32,14 +33,15 @@ type FnStmt struct {
 
 // FnDecl is a host function. It is not a gate macro and not an IR operation.
 type FnDecl struct {
-	Name    string
-	Params  []FnParam
-	Ret     string
-	Body    []FnStmt
-	Line    int
-	Col     int
-	EndLine int
-	EndCol  int
+	BodyOpeningLine, BodyOpeningColumn int
+	Name                               string
+	Params                             []FnParam
+	Ret                                string
+	Body                               []FnStmt
+	Line                               int
+	Col                                int
+	EndLine                            int
+	EndCol                             int
 }
 
 // Canonical returns the formatter's layout for fn.
@@ -147,7 +149,8 @@ func parseFunctionAt(allLines []string, idx *int, header string, headerLine int)
 			}
 			if strings.HasPrefix(code, "{") {
 				hasBrace = true
-				after = strings.TrimSpace(code[1:])
+				after = code[1:]
+				fn.BodyOpeningColumn = 2
 				fn.EndLine = lineNum
 				break
 			}
@@ -157,6 +160,8 @@ func parseFunctionAt(allLines []string, idx *int, header string, headerLine int)
 			return FnDecl{}, fnSyntax(headerLine, 1, len(header)+1, "unclosed function body", "Close the function with }.")
 		}
 	}
+	fn.BodyOpeningLine = fn.EndLine
+	fn.BodyOpeningColumn += len(after) - len(strings.TrimLeftFunc(after, unicode.IsSpace))
 	body, endLine, err := collectFnBody(allLines, idx, after, fn.EndLine)
 	if err != nil {
 		return FnDecl{}, err
@@ -464,6 +469,7 @@ func parseFnHeader(line string, lineNum int) (FnDecl, string, bool, error) {
 	}
 	fn := FnDecl{Name: name, Params: params, Ret: typ, Line: lineNum, Col: nameCol, EndLine: lineNum, EndCol: nameCol + len(name)}
 	if i < len(s) && s[i] == '{' {
+		fn.BodyOpeningColumn = lead + i + 2
 		return fn, s[i+1:], true, nil
 	}
 	if i < len(s) {

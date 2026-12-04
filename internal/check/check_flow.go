@@ -128,8 +128,7 @@ func (st *fnState) checkStmt(stmt parser.FnStmt, types map[string]string, blockL
 			return flowAlways, ds
 		}
 		if typ != fn.Ret {
-			col, end := stmt.Expr.Span()
-			ds = append(ds, diag(qerr.CodeReturnType, stmt.Line, col, end,
+			ds = append(ds, diagForExpr(qerr.CodeReturnType, stmt.Line, stmt.Expr,
 				fmt.Sprintf("return type mismatch: function %s returns %s, expression has type %s", fn.Name, fn.Ret, typ),
 				fmt.Sprintf("Convert the expression to %s, or change the declared return type.", fn.Ret)))
 		}
@@ -174,8 +173,7 @@ func (st *fnState) checkIfStmt(n *parser.IfStmt, types map[string]string, mutabl
 	ct, ds := st.infer(n.Cond, types, fn.Name, n.Line)
 	diags = append(diags, ds...)
 	if len(ds) == 0 && ct != parser.TypeBool {
-		col, end := n.Cond.Span()
-		diags = append(diags, diag(qerr.CodeIfCond, n.Line, col, end,
+		diags = append(diags, diagForExpr(qerr.CodeIfCond, n.Line, n.Cond,
 			fmt.Sprintf("host condition must be bool, got %s", ct),
 			"Compare or convert the condition to bool. This is lowercase host if, not QPU IF."))
 	}
@@ -209,8 +207,7 @@ func (st *fnState) checkLoop(n *parser.LoopStmt, types map[string]string, mutabl
 		ct, ds := st.infer(n.Cond, types, fn.Name, n.Line)
 		diags = append(diags, ds...)
 		if len(ds) == 0 && ct != parser.TypeBool {
-			col, end := n.Cond.Span()
-			diags = append(diags, diag(qerr.CodeHostLoop, n.Line, col, end,
+			diags = append(diags, diagForExpr(qerr.CodeHostLoop, n.Line, n.Cond,
 				fmt.Sprintf("host while condition must be bool, got %s", ct),
 				"This is lowercase while, not QPU WHILE."))
 		}
@@ -224,12 +221,10 @@ func (st *fnState) checkLoop(n *parser.LoopStmt, types map[string]string, mutabl
 		tt, ds2 := st.infer(n.To, types, fn.Name, n.Line)
 		diags = append(diags, ds2...)
 		if len(ds) == 0 && ft != parser.TypeInt {
-			col, end := n.From.Span()
-			diags = append(diags, diag(qerr.CodeHostLoop, n.Line, col, end, "host for range must be int", "Write an inclusive int range."))
+			diags = append(diags, diagForExpr(qerr.CodeHostLoop, n.Line, n.From, "host for range must be int", "Write an inclusive int range."))
 		}
 		if len(ds2) == 0 && tt != parser.TypeInt {
-			col, end := n.To.Span()
-			diags = append(diags, diag(qerr.CodeHostLoop, n.Line, col, end, "host for range must be int", "Write an inclusive int range."))
+			diags = append(diags, diagForExpr(qerr.CodeHostLoop, n.Line, n.To, "host for range must be int", "Write an inclusive int range."))
 		}
 		if st.params[n.Name] {
 			diags = append(diags, diag(qerr.CodeParamClash, n.Line, n.Col, n.Col+len(n.Name),
@@ -474,8 +469,7 @@ func execIfStmt(n *parser.IfStmt, env *evalEnv) (Value, int, []qerr.Diagnostic) 
 		return Value{}, execFall, ds
 	}
 	if cond.Type != parser.TypeBool {
-		col, end := n.Cond.Span()
-		return Value{}, execFall, []qerr.Diagnostic{diag(qerr.CodeIfCond, n.Line, col, end,
+		return Value{}, execFall, []qerr.Diagnostic{diagForExpr(qerr.CodeIfCond, n.Line, n.Cond,
 			fmt.Sprintf("host condition must be bool, got %s", cond.Type),
 			"Compare or convert the condition to bool. This is lowercase host if, not QPU IF.")}
 	}

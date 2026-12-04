@@ -1,0 +1,127 @@
+# Authoritative capability status for this tree.
+# MVP statuses: stable, supported (bounded subset), experimental, partial, unsupported, roadmap.
+# Docs and lessons must not call a stable/supported feature roadmap,
+# and must not call roadmap/unsupported features supported.
+language_version: "0.10.0"
+ir_version: quell-ir-v1
+compiler_version: quell-compiler-v1
+optimizer_version: quell-optimizer-v1
+# These flags are different. --target selects an output language.
+# --device selects a hardware or simulator profile.
+flags:
+  compile_language: "--target"
+  device_profile: "--device"
+features:
+  gates:
+    status: stable
+  named_qubits:
+    status: stable
+  param:
+    status: stable
+  host_let_var:
+    status: stable
+  host_fn:
+    status: stable
+  host_if_for_while:
+    status: stable
+  arrays:
+    status: stable
+  qubit_registers:
+    status: stable
+  quantum_fn:
+    status: stable
+  gate_macros:
+    status: stable
+  dynamic_if_while_switch:
+    status: stable
+  mid_circuit_measure_reset:
+    status: stable
+  observables:
+    status: stable
+  local_expectation:
+    status: stable
+  finite_difference_gradient:
+    status: stable
+  vqe_nelder_mead:
+    status: supported
+  bit_flip_noise:
+    status: stable
+  depolarizing_noise:
+    status: supported
+  amplitude_phase_damping:
+    status: supported
+  readout_error:
+    status: supported
+  density_matrix_noise:
+    status: roadmap
+  openqasm3_export:
+    status: supported
+  openqasm_import:
+    status: partial
+  qiskit_cirq_qsharp_export:
+    status: supported
+  qir:
+    status: partial
+  qir_runner:
+    status: unsupported
+  cudaq_gpu:
+    status: experimental
+  parameter_shift:
+    status: supported
+  spsa:
+    status: supported
+  adjoint_gradient:
+    status: supported
+  qaoa_maxcut:
+    status: supported
+  phase_flip_noise:
+    status: supported
+  explain_json:
+    status: supported
+  target_profiles:
+    status: supported
+  package_lock:
+    status: partial
+  lsp:
+    status: partial
+  provenance_record:
+    status: partial
+  reverse_adjoint:
+    status: supported
+  routing_undirected:
+    status: supported
+  routing_directed:
+    status: supported
+    limits: Explicit static routing on the directed-linear-5 teaching profile.
+  routing_dynamic:
+    status: unsupported
+  local_statevector:
+    status: stable
+  benchmark_lab:
+    status: supported
+  cuquantum:
+    status: roadmap
+  native_gpu_kernels:
+    status: roadmap
+  multi_gpu:
+    status: roadmap
+  distributed_simulation:
+    status: roadmap
+  hybrid_cpu_gpu_qpu:
+    status: roadmap
+  broad_qec:
+    status: roadmap
+  logical_qubits:
+    status: roadmap
+  qec_foundation:
+    status: experimental
+  advanced_algorithm_parity:
+    status: roadmap
+  prepared_cpu_program:
+    status: supported
+  cpu_parameter_sweep:
+    status: supported
+  preparation_cache:
+    status: supported
+  regression_sentinel:
+    status: supported

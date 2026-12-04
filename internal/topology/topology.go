@@ -19,6 +19,8 @@ func Preset(name string) (*CouplingMap, error) {
 		return nil, nil
 	case "heavyhex-toy", "ibm-heavyhex-toy":
 		return HeavyHexToy(), nil
+	case "ring-5":
+		return New("ring-5", [][2]int{{0, 1}, {1, 2}, {2, 3}, {3, 4}, {4, 0}}), nil
 	case "linear-5":
 		return Linear(5), nil
 	case "linear-7":
@@ -161,4 +163,15 @@ func (m *CouplingMap) ShortestPath(a, b int) []int {
 
 func itoa(n int) string {
 	return fmt.Sprintf("%d", n)
+}
+
+// Within restricts connectivity to the allocated prefix of the register.
+func (m *CouplingMap) Within(n int) *CouplingMap {
+	var edges [][2]int
+	for _, e := range m.Edges {
+		if e[0] >= 0 && e[1] >= 0 && e[0] < n && e[1] < n && e[0] != e[1] {
+			edges = append(edges, e)
+		}
+	}
+	return New(m.Name, edges)
 }

@@ -428,3 +428,14 @@ func diagWarn(code string, line, col, end int, msg, fix string) qerr.Diagnostic 
 	d.Severity = qerr.SeverityWarning
 	return d
 }
+
+func diagForExpr(code string, line int, expr parser.Expr, message, fix string) qerr.Diagnostic {
+	col, end := expr.Span()
+	if span, ok := parser.ExprSource(expr); ok {
+		d := diag(code, span.Line, span.Column, span.EndColumn, message, fix)
+		d.EndLine = span.EndLine
+		d.EndColumn = span.EndColumn
+		return d
+	}
+	return diag(code, line, col, end, message, fix)
+}

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/magnobit/quell/internal/ir"
@@ -19,12 +20,13 @@ const targetPassVersion = "1"
 // TargetProfile is the hardware picture a pass is allowed to see.
 // Error metrics are optional. A missing metric stays absent.
 type TargetProfile struct {
-	Native      []string
-	Coupling    *topology.CouplingMap
-	MaxQubits   int
-	Dynamic     bool
-	Calibrated  string
-	ErrorMetric map[string]float64
+	DirectedEdges [][2]int
+	Native        []string
+	Coupling      *topology.CouplingMap
+	MaxQubits     int
+	Dynamic       bool
+	Calibrated    string
+	ErrorMetric   map[string]float64
 }
 
 // PassRecord is one executed pass. Latency is process time, not queue time.
@@ -99,7 +101,7 @@ func nativeSet(names []string) map[ir.OpKind]bool {
 	}
 	out := map[ir.OpKind]bool{}
 	for _, n := range names {
-		out[ir.OpKind(n)] = true
+		out[ir.OpKind(strings.ToUpper(n))] = true
 	}
 	return out
 }
@@ -115,6 +117,17 @@ func basisDecompose(p *ir.Program, native map[ir.OpKind]bool) *ir.Program {
 			continue
 		}
 		switch op.Kind {
+		case ir.OpCZ, ir.OpCNOT:
+			alternate := ir.OpCNOT
+			if op.Kind == ir.OpCNOT {
+				alternate = ir.OpCZ
+			}
+			if len(op.Qubits) == 2 && native[ir.OpH] && native[alternate] {
+				h := ir.Op{Kind: ir.OpH, Qubits: []int{op.Qubits[1]}}
+				op.Kind = alternate
+				out = append(out, h, op, h)
+				continue
+			}
 		case ir.OpSDG:
 			if native[ir.OpS] {
 				for i := 0; i < 3; i++ {

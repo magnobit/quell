@@ -130,9 +130,11 @@ func isHostIfStatement(line string) bool {
 }
 
 type mlCursor struct {
-	lines []srcLine
-	li    int
-	bi    int
+	readPositions []sourcePoint
+	readBase      int
+	lines         []srcLine
+	li            int
+	bi            int
 }
 
 func (c *mlCursor) eof() bool { return c.li >= len(c.lines) }
@@ -206,11 +208,10 @@ func (c *mlCursor) parseIf(depth int) (*IfExpr, error) {
 	if err != nil {
 		return nil, err
 	}
-	condText = strings.TrimSpace(condText)
-	if condText == "" {
+	if strings.TrimSpace(condText) == "" {
 		return nil, ifDiag(qerr.CodeSyntax, line, col, col+2, "host if is missing a condition", "Write a bool condition before {.")
 	}
-	cond, err := ParseExpr(condText, condLine, condCol)
+	cond, err := c.parseReadExpr(condText, condLine, condCol)
 	if err != nil {
 		return nil, err
 	}
@@ -295,7 +296,7 @@ func (c *mlCursor) parseBlockLet(depth int) (HostDecl, error) {
 	if eq >= 0 && !(eq+1 < len(first) && first[eq+1] == '=') {
 		expr := strings.TrimSpace(first[eq+1:])
 		if isHostIfKeyword(expr) {
-			real, err := scanLetPrefix(first, lineNum)
+			real, err := scanLetPrefix(strings.Repeat(" ", c.bi)+first, lineNum)
 			if err != nil {
 				return HostDecl{}, err
 			}
@@ -311,7 +312,7 @@ func (c *mlCursor) parseBlockLet(depth int) (HostDecl, error) {
 		}
 	}
 	chunk := cutAtBrace(first)
-	d, err := parseLetLine(strings.TrimSpace(chunk), lineNum)
+	d, err := parseLetLine(strings.Repeat(" ", c.bi)+chunk, lineNum)
 	if err != nil {
 		return HostDecl{}, err
 	}
@@ -345,19 +346,25 @@ func (c *mlCursor) parseLineExpr() (Expr, error) {
 func (c *mlCursor) readUntil(target byte) (string, int, int, error) {
 	startLine, startCol := c.line(), c.col()
 	var b strings.Builder
+	c.readPositions = c.readPositions[:0]
+	c.readBase = startCol
+	put := func(ch byte) {
+		c.readPositions = append(c.readPositions, sourcePoint{c.line(), c.col()})
+		b.WriteByte(ch)
+	}
 	inStr, esc := false, false
 	for !c.eof() {
 		if c.bi >= len(c.cur()) {
 			c.li++
 			c.bi = 0
 			if !inStr {
-				b.WriteByte(' ')
+				put(' ')
 			}
 			continue
 		}
 		ch := c.cur()[c.bi]
 		if inStr {
-			b.WriteByte(ch)
+			put(ch)
 			c.bi++
 			if esc {
 				esc = false
@@ -374,17 +381,22 @@ func (c *mlCursor) readUntil(target byte) (string, int, int, error) {
 		}
 		if ch == '"' {
 			inStr = true
-			b.WriteByte(ch)
+			put(ch)
 			c.bi++
 			continue
 		}
 		if ch == target {
 			return b.String(), startLine, startCol, nil
 		}
-		b.WriteByte(ch)
+		put(ch)
 		c.bi++
 	}
 	return "", startLine, startCol, ifDiag(qerr.CodeSyntax, startLine, startCol, startCol+1, "host if is missing {", "Open the branch with {.")
+}
+
+func (c *mlCursor) parseReadExpr(text string, line, column int) (Expr, error) {
+	start := column - c.readBase
+	return parseLocatedExpr(text, line, column, c.readPositions[start:start+len(text)])
 }
 
 func cutAtBrace(s string) string {

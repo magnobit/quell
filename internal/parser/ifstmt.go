@@ -40,11 +40,10 @@ func (c *mlCursor) parseIfStmt(depth int) (*IfStmt, error) {
 	if err != nil {
 		return nil, err
 	}
-	condText = strings.TrimSpace(condText)
-	if condText == "" {
+	if strings.TrimSpace(condText) == "" {
 		return nil, ifDiag(qerr.CodeSyntax, line, col, col+2, "host if is missing a condition", "Write a bool condition before {.")
 	}
-	cond, err := ParseExpr(condText, condLine, condCol)
+	cond, err := c.parseReadExpr(condText, condLine, condCol)
 	if err != nil {
 		return nil, err
 	}
@@ -153,7 +152,7 @@ func (c *mlCursor) parseOneStmt(depth int) (FnStmt, error) {
 	if c.peekKeyword("var") {
 		line := c.line()
 		text := strings.TrimSpace(cutAtBrace(c.cur()[c.bi:]))
-		d, err := parseVarLine(text, line)
+		d, err := parseVarLineAt(text, line, c.col())
 		if err != nil {
 			return FnStmt{}, err
 		}
@@ -173,7 +172,7 @@ func (c *mlCursor) parseOneStmt(depth int) (FnStmt, error) {
 	if c.peekKeyword("print") || c.peekKeyword("println") {
 		line := c.line()
 		text := strings.TrimSpace(cutAtBrace(c.cur()[c.bi:]))
-		st, err := parsePrintStmt(text, line)
+		st, err := parsePrintStmtAt(text, line, c.col())
 		if err != nil {
 			return FnStmt{}, err
 		}
@@ -186,7 +185,7 @@ func (c *mlCursor) parseOneStmt(depth int) (FnStmt, error) {
 	line := c.line()
 	text := c.cur()[c.bi:]
 	chunk := strings.TrimSpace(cutAtBrace(text))
-	if d, ok, err := parseAssignLine(chunk, line); ok {
+	if d, ok, err := parseAssignLine(strings.Repeat(" ", c.bi)+chunk, line); ok {
 		c.bi += len(cutAtBrace(text))
 		if err != nil {
 			return FnStmt{}, err

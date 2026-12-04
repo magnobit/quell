@@ -12,6 +12,7 @@ const MaxArrayLen = 256
 
 // ArrayExpr is a host array literal. It is not a quantum register.
 type ArrayExpr struct {
+	location    expressionLocation
 	Elems       []Expr
 	Col, EndCol int
 }
@@ -92,6 +93,7 @@ func (e *ArrayExpr) Format(int) string {
 
 // IndexExpr is xs[i].
 type IndexExpr struct {
+	location    expressionLocation
 	X, Index    Expr
 	Col, EndCol int
 }

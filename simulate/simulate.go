@@ -13,12 +13,14 @@
 package simulate
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"math/cmplx"
 	"math/rand"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/magnobit/quell/internal/check"
 	"github.com/magnobit/quell/internal/ir"
@@ -51,6 +53,8 @@ func (sv *StateVector) Amplitudes() []complex128 {
 // here match those exactly, so results are consistent with what real
 // hardware compiled from the same circuit would implement).
 type StateVector struct {
+	// ctx is set only on private execution workspaces.
+	ctx context.Context
 	N   int
 	dim int
 	amp []complex128
@@ -67,11 +71,31 @@ func New(n int) *StateVector {
 	return sv
 }
 
+func newExecutionState(ctx context.Context, n int) *StateVector {
+	sv := New(n)
+	sv.ctx = ctx
+	return sv
+}
+
+func (sv *StateVector) interrupted(index int) bool {
+	return index&4095 == 0 && sv.ctx != nil && sv.ctx.Err() != nil
+}
+
+func (sv *StateVector) executionError() error {
+	if sv.ctx == nil {
+		return nil
+	}
+	return sv.ctx.Err()
+}
+
 // apply1 applies the 2x2 unitary [[a,b],[c,d]] to qubit q across every
 // amplitude pair that differ only in qubit q's bit.
 func (sv *StateVector) apply1(q int, a, b, c, d complex128) {
 	s := 1 << q
 	for i := 0; i < sv.dim; i++ {
+		if sv.interrupted(i) {
+			return
+		}
 		if i&s != 0 {
 			continue
 		}
@@ -88,6 +112,9 @@ func (sv *StateVector) applyControlled1(ctrl, q int, a, b, c, d complex128) {
 	cm := 1 << ctrl
 	s := 1 << q
 	for i := 0; i < sv.dim; i++ {
+		if sv.interrupted(i) {
+			return
+		}
 		if i&cm == 0 || i&s != 0 {
 			continue
 		}
@@ -161,6 +188,9 @@ func (sv *StateVector) swap(i, j int) { sv.amp[i], sv.amp[j] = sv.amp[j], sv.amp
 func (sv *StateVector) CNOT(ctrl, tgt int) {
 	cm, tm := 1<<ctrl, 1<<tgt
 	for i := 0; i < sv.dim; i++ {
+		if sv.interrupted(i) {
+			return
+		}
 		if i&cm == 0 {
 			continue
 		}
@@ -173,6 +203,9 @@ func (sv *StateVector) CNOT(ctrl, tgt int) {
 func (sv *StateVector) CZ(ctrl, tgt int) {
 	cm, tm := 1<<ctrl, 1<<tgt
 	for i := 0; i < sv.dim; i++ {
+		if sv.interrupted(i) {
+			return
+		}
 		if i&cm != 0 && i&tm != 0 {
 			sv.amp[i] = -sv.amp[i]
 		}
@@ -182,6 +215,9 @@ func (sv *StateVector) CZ(ctrl, tgt int) {
 func (sv *StateVector) SWAP(a, b int) {
 	am, bm := 1<<a, 1<<b
 	for i := 0; i < sv.dim; i++ {
+		if sv.interrupted(i) {
+			return
+		}
 		if i&am != 0 && i&bm == 0 {
 			sv.swap(i, i^am^bm)
 		}
@@ -192,6 +228,9 @@ func (sv *StateVector) SWAP(a, b int) {
 func (sv *StateVector) ISWAP(a, b int) {
 	am, bm := 1<<a, 1<<b
 	for i := 0; i < sv.dim; i++ {
+		if sv.interrupted(i) {
+			return
+		}
 		if i&am != 0 && i&bm == 0 {
 			j := i ^ am ^ bm
 			ai, aj := sv.amp[i], sv.amp[j]
@@ -204,6 +243,9 @@ func (sv *StateVector) ISWAP(a, b int) {
 func (sv *StateVector) CCX(c1, c2, tgt int) {
 	m1, m2, tm := 1<<c1, 1<<c2, 1<<tgt
 	for i := 0; i < sv.dim; i++ {
+		if sv.interrupted(i) {
+			return
+		}
 		if i&m1 == 0 || i&m2 == 0 {
 			continue
 		}
@@ -216,6 +258,9 @@ func (sv *StateVector) CCX(c1, c2, tgt int) {
 func (sv *StateVector) CSWAP(ctrl, a, b int) {
 	cm, am, bm := 1<<ctrl, 1<<a, 1<<b
 	for i := 0; i < sv.dim; i++ {
+		if sv.interrupted(i) {
+			return
+		}
 		if i&cm == 0 {
 			continue
 		}
@@ -225,32 +270,61 @@ func (sv *StateVector) CSWAP(ctrl, a, b int) {
 	}
 }
 
-// Reset projects qubit q to |0>: amplitude mass in the |1> subspace is moved
-// onto the matching |0> index and zeroed out. Exact for a qubit unentangled
-// with the rest of the register; for an entangled qubit this is a coherent
-// projection, not true measurement-and-decoherence (which would require a
-// density matrix) — a documented, deliberate simplification, same one the
-// Playground's JS simulator makes by not supporting RESET at all.
+// Reset samples one pure-state trajectory of the trace-preserving reset channel
+// E(rho) = |0><0|_q tensor Tr_q(rho). The sampled branch is normalized; an
+// entangled input generally has a mixed ensemble output, not a single pure state.
+// This compatibility API uses an unrecorded RNG. Use ResetWithRNG for replay.
+// Like the low-level gate methods, invalid operands panic.
 func (sv *StateVector) Reset(q int) {
-	s := 1 << q
-	for i := 0; i < sv.dim; i++ {
-		if i&s == 0 {
-			continue
-		}
-		j := i &^ s
-		sv.amp[j] += sv.amp[i]
-		sv.amp[i] = 0
+	if err := sv.ResetWithRNG(q, rand.New(rand.NewSource(rand.Int63()))); err != nil {
+		panic(err)
 	}
+}
+
+// ResetWithRNG performs a computational-basis measurement followed by X when
+// the sampled outcome is one. It discards that outcome without changing any
+// classical register. The caller owns rng; do not share it concurrently.
+func (sv *StateVector) ResetWithRNG(q int, rng *rand.Rand) error {
+	if sv == nil || q < 0 || q >= sv.N {
+		return fmt.Errorf("simulate: invalid reset operand")
+	}
+	if rng == nil {
+		return fmt.Errorf("simulate: reset requires an explicit RNG")
+	}
+	if err := sv.executionError(); err != nil {
+		return err
+	}
+	bit := sv.MeasureBit(q, rng)
+	if err := sv.executionError(); err != nil {
+		return err
+	}
+	if bit == 1 {
+		sv.X(q)
+	}
+	return sv.executionError()
 }
 
 // Probs returns the measurement probability of every computational basis
 // state, len 2^N.
 func (sv *StateVector) Probs() []float64 {
+	probs, _ := sv.probsContext(context.Background())
+	return probs
+}
+
+func (sv *StateVector) probsContext(ctx context.Context) ([]float64, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	p := make([]float64, sv.dim)
 	for i, a := range sv.amp {
+		if i&4095 == 0 {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+		}
 		p[i] = real(a)*real(a) + imag(a)*imag(a)
 	}
-	return p
+	return p, ctx.Err()
 }
 
 // MeasureBit collapses qubit q onto a sampled 0/1 outcome and returns that bit.
@@ -259,6 +333,9 @@ func (sv *StateVector) MeasureBit(q int, rng *rand.Rand) int {
 	s := 1 << q
 	p1 := 0.0
 	for i, a := range sv.amp {
+		if sv.interrupted(i) {
+			return 0
+		}
 		if i&s != 0 {
 			p1 += real(a)*real(a) + imag(a)*imag(a)
 		}
@@ -270,6 +347,9 @@ func (sv *StateVector) MeasureBit(q int, rng *rand.Rand) int {
 	// Project and renormalize
 	norm := 0.0
 	for i := range sv.amp {
+		if sv.interrupted(i) {
+			return 0
+		}
 		if ((i >> q) & 1) != bit {
 			sv.amp[i] = 0
 		} else {
@@ -279,6 +359,9 @@ func (sv *StateVector) MeasureBit(q int, rng *rand.Rand) int {
 	if norm > 0 {
 		scale := 1 / math.Sqrt(norm)
 		for i := range sv.amp {
+			if sv.interrupted(i) {
+				return 0
+			}
 			sv.amp[i] *= complex(scale, 0)
 		}
 	}
@@ -290,50 +373,190 @@ func (sv *StateVector) MeasureBit(q int, rng *rand.Rand) int {
 // the rightmost character — the same convention internal/backends uses for
 // real hardware results (see backends.hexCountsToStr).
 func (sv *StateVector) Sample(shots int, rng *rand.Rand) map[string]int {
-	p := sv.Probs()
-	counts := make(map[string]int)
-	for s := 0; s < shots; s++ {
-		r := rng.Float64()
-		acc := 0.0
-		for i, pi := range p {
-			acc += pi
-			if r < acc {
-				counts[fmt.Sprintf("%0*b", sv.N, i)]++
-				break
+	counts, _ := sv.sampleContext(context.Background(), shots, rng)
+	return counts
+}
+
+func (sv *StateVector) sampleContext(ctx context.Context, shots int, rng *rand.Rand) (map[string]int, error) {
+	return sv.SampleContextStrategy(ctx, shots, rng, "")
+}
+
+// SampleContextStrategy selects an existing sampling kernel without changing
+// random draws or strict CDF boundaries. Empty/auto retains the measured policy.
+func (sv *StateVector) SampleContextStrategy(ctx context.Context, shots int, rng *rand.Rand, strategy string) (map[string]int, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if rng == nil {
+		return nil, fmt.Errorf("sampling requires an explicit RNG")
+	}
+	if strategy != "" && strategy != "auto" && strategy != "linear" && strategy != "cdf" {
+		return nil, fmt.Errorf("unsupported sampling strategy %q", strategy)
+	}
+	if shots <= 0 {
+		return map[string]int{}, nil
+	}
+	p, err := sv.probsContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// Keep the original walk on tiny states and for a single draw.
+	cdf := len(p) >= 64 && shots >= 16
+	if strategy == "linear" {
+		cdf = false
+	}
+	if strategy == "cdf" {
+		cdf = true
+	}
+	if cdf {
+		for i := 1; i < len(p); i++ {
+			if i&4095 == 0 && ctx.Err() != nil {
+				return nil, ctx.Err()
 			}
+			p[i] += p[i-1]
 		}
 	}
-	return counts
+	var hits []int
+	var sparse map[int]int
+	if len(p)/8 > shots {
+		sparse = make(map[int]int)
+	} else {
+		hits = make([]int, len(p))
+	}
+	for s := 0; s < shots; s++ {
+		if s%256 == 0 {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+		}
+		r := rng.Float64()
+		chosen := len(p) - 1
+		if cdf {
+			// Same strict threshold and random draw as the linear walk.
+			lo, hi := 0, chosen
+			for lo < hi {
+				mid := lo + (hi-lo)/2
+				if r < p[mid] {
+					hi = mid
+				} else {
+					lo = mid + 1
+				}
+			}
+			chosen = lo
+		} else {
+			acc := 0.0
+			for i, pi := range p {
+				if i&4095 == 0 && ctx.Err() != nil {
+					return nil, ctx.Err()
+				}
+				acc += pi
+				if r < acc {
+					chosen = i
+					break
+				}
+			}
+		}
+		if sparse != nil {
+			sparse[chosen]++
+		} else {
+			hits[chosen]++
+		}
+	}
+	counts := make(map[string]int)
+	for i, n := range sparse {
+		counts[bitString(sv.N, i)] = n
+	}
+	for i, n := range hits {
+		if i&4095 == 0 && ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if n > 0 {
+			counts[bitString(sv.N, i)] = n
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return counts, nil
+}
+
+// bitString prints value with qubit 0 as the rightmost character.
+func bitString(n, value int) string {
+	if n <= 0 {
+		return ""
+	}
+	buf := make([]byte, n)
+	for i := n - 1; i >= 0; i-- {
+		if value&1 == 1 {
+			buf[i] = '1'
+		} else {
+			buf[i] = '0'
+		}
+		value >>= 1
+	}
+	return string(buf)
 }
 
 // Result is the outcome of simulating a circuit.
 type Result struct {
-	NumQubits int
-	Shots     int
-	Counts    map[string]int // bit-string → count, over Shots samples
-	Probs     []float64      // probability of each computational basis state, len 2^NumQubits
+	ExecutionMethod    string           `json:"execution_method,omitempty"`
+	ClassicalCounts    map[string]int   `json:"classical_counts,omitempty"`
+	JointReadoutCounts map[string]int   `json:"joint_readout_counts,omitempty"`
+	PhasesNS           map[string]int64 `json:"phases_ns,omitempty"`
+	NumQubits          int
+	Shots              int
+	Counts             map[string]int // bit-string → count, over Shots samples
+	Probs              []float64      // probability of each computational basis state, len 2^NumQubits
+	// Seed is the RNG seed this run used. SeedGenerated is true when the
+	// caller passed 0 and the simulator chose one.
+	Seed          int64
+	SeedGenerated bool
 }
 
 // Options configures local simulation (shots, optional noise override).
 type Options struct {
+	SamplingStrategy string
+	CaptureClassical bool
+
 	Shots int
 	// Noise overrides/merges with Program.Noise* when Active.
 	Noise NoiseModel
-	// Seed, when non-zero, seeds the RNG (useful for tests).
+	// Seed, when non-zero, seeds the RNG. Zero asks the simulator to choose
+	// a seed and record it on Result.
 	Seed int64
+}
+
+func resolveSeed(seed int64) (int64, bool) {
+	if seed != 0 {
+		return seed, false
+	}
+	for {
+		n := rand.Int63()
+		if n != 0 {
+			return n, true
+		}
+	}
 }
 
 // Run parses and simulates Quell source, sampling shots measurement
 // outcomes from the final state. shots <= 0 defaults to 1000.
 func Run(src string, shots int) (*Result, error) {
-	c, err := parser.Parse(src)
+	return RunContext(context.Background(), src, shots)
+}
+
+// RunContext parses and executes source with cooperative cancellation.
+func RunContext(ctx context.Context, src string, shots int) (*Result, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	c, err := parser.ParseContext(ctx, src)
 	if err != nil {
 		return nil, err
 	}
 	if err := check.Fail(c); err != nil {
 		return nil, err
 	}
-	return RunProgramOpts(ir.Lower(c), Options{Shots: shots})
+	return RunProgramContext(ctx, ir.Lower(c), Options{Shots: shots})
 }
 
 // RunFile parses and simulates the .quell file at path — resolving any
@@ -367,7 +590,22 @@ func RunProgram(p *ir.Program, shots int) (*Result, error) {
 
 // RunProgramOpts is RunProgram with explicit Options (noise, seed).
 func RunProgramOpts(p *ir.Program, opt Options) (*Result, error) {
+	return RunProgramContext(context.Background(), p, opt)
+}
+
+// RunProgramContext executes a bound program and discards canceled results.
+func RunProgramContext(ctx context.Context, p *ir.Program, opt Options) (*Result, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if p == nil {
+		return nil, fmt.Errorf("simulate: nil program")
+	}
+
 	shots := opt.Shots
+	if opt.SamplingStrategy != "" && opt.SamplingStrategy != "auto" && opt.SamplingStrategy != "linear" && opt.SamplingStrategy != "cdf" {
+		return nil, fmt.Errorf("unsupported sampling strategy %q", opt.SamplingStrategy)
+	}
 	if shots <= 0 {
 		shots = 1000
 	}
@@ -394,27 +632,23 @@ func RunProgramOpts(p *ir.Program, opt Options) (*Result, error) {
 		return nil, err
 	}
 
-	hasIF := false
-	for _, op := range p.Ops {
-		switch op.Kind {
-		case ir.OpIF, ir.OpWHILE, ir.OpSWITCH, ir.OpASSERT:
-			hasIF = true
-		case ir.OpMEASURE:
-			if len(op.MeasTargets) > 0 {
-				hasIF = true // remapped measure needs creg trajectory
-			}
-		}
-		if hasIF {
-			break
-		}
-	}
+	hasIF := opt.CaptureClassical || needsTrajectories(p.Ops)
 	// Stochastic gate noise / IF require per-shot trajectories.
 	if hasIF || noise.GateNoise() {
-		return runTrajectories(p, shots, n, noise, opt.Seed)
+		if opt.SamplingStrategy != "" && opt.SamplingStrategy != "auto" {
+			return nil, fmt.Errorf("explicit sampling strategies require static statevector execution")
+		}
+		reuse := canReuseTerminalPrefix(p, shots, n, noise, opt.CaptureClassical)
+		return runTrajectoryShots(ctx, p, shots, n, noise, opt.Seed, opt.CaptureClassical, reuse)
 	}
 
-	sv := New(n)
+	preparedAt := time.Now()
+	sv := newExecutionState(ctx, n)
+	evolvedAt := time.Now()
 	for _, op := range p.Ops {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if op.Kind == ir.OpMEASURE {
 			break
 		}
@@ -434,18 +668,30 @@ func RunProgramOpts(p *ir.Program, opt Options) (*Result, error) {
 		}
 	}
 
-	seed := opt.Seed
-	if seed == 0 {
-		seed = rand.Int63()
-	}
+	sampledAt := time.Now()
+	seed, generated := resolveSeed(opt.Seed)
 	rng := rand.New(rand.NewSource(seed))
-	counts := sv.Sample(shots, rng)
-	counts = noise.CorruptCounts(counts, rng)
+	counts, err := sv.SampleContextStrategy(ctx, shots, rng, opt.SamplingStrategy)
+	if err != nil {
+		return nil, err
+	}
+	counts, err = noise.corruptCountsContext(ctx, counts, rng)
+	if err != nil {
+		return nil, err
+	}
+	finishedSampling := time.Now()
+	probs, err := sv.probsContext(ctx)
+	if err != nil {
+		return nil, err
+	}
 	return &Result{
-		NumQubits: n,
-		Shots:     shots,
-		Counts:    counts,
-		Probs:     sv.Probs(),
+		ExecutionMethod: MethodStaticStatevector,
+		PhasesNS:        map[string]int64{"initialization": evolvedAt.Sub(preparedAt).Nanoseconds(), "evolution": sampledAt.Sub(evolvedAt).Nanoseconds(), "sampling_and_readout": finishedSampling.Sub(sampledAt).Nanoseconds(), "probabilities": time.Since(finishedSampling).Nanoseconds()},
+		NumQubits:       n,
+		Shots:           shots,
+		Counts:          counts,
+		Probs:           probs,
+		Seed:            seed, SeedGenerated: generated,
 	}, nil
 }
 
@@ -455,6 +701,14 @@ func RunProgramOpts(p *ir.Program, opt Options) (*Result, error) {
 // RunProgramOpts / trajectories instead of pretending the circuit is
 // a pure-state unitary.
 func EvolveUnitary(p *ir.Program) (*StateVector, error) {
+	return EvolveUnitaryContext(context.Background(), p)
+}
+
+// EvolveUnitaryContext abandons its private state when cancellation is observed.
+func EvolveUnitaryContext(ctx context.Context, p *ir.Program) (*StateVector, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if p == nil {
 		return nil, fmt.Errorf("simulate: nil program")
 	}
@@ -468,172 +722,170 @@ func EvolveUnitary(p *ir.Program) (*StateVector, error) {
 	if n > maxQubits {
 		return nil, fmt.Errorf("simulate: %d qubits exceeds the local simulator's limit of %d", n, maxQubits)
 	}
-	sv := New(n)
-	for _, op := range p.Ops {
-		switch op.Kind {
-		case ir.OpMEASURE:
-			return sv, nil
-		case ir.OpRESET:
-			return nil, fmt.Errorf("simulate: RESET is not a unitary prefix operation")
-		case ir.OpIF, ir.OpWHILE, ir.OpSWITCH, ir.OpASSERT:
-			return nil, fmt.Errorf("simulate: classical control %q is not a unitary prefix operation", op.Kind)
-		case ir.OpPAR:
-			for _, bop := range op.Then {
-				if err := apply(sv, bop); err != nil {
-					return nil, err
-				}
-			}
-		default:
-			if err := apply(sv, op); err != nil {
-				return nil, err
-			}
-		}
+	sv := newExecutionState(ctx, n)
+	if err := sv.applyUnitaryPrefix(ctx, p); err != nil {
+		return nil, err
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	sv.ctx = nil
 	return sv, nil
 }
 
-func runTrajectories(p *ir.Program, shots, n int, noise NoiseModel, seed int64) (*Result, error) {
-	if seed == 0 {
-		seed = rand.Int63()
+// ApplyUnitaryPrefix evolves an existing state through a bound program up to
+// its first measurement. Reuse the state to time evolution separately from allocation.
+func (sv *StateVector) ApplyUnitaryPrefix(p *ir.Program) error {
+	return sv.applyUnitaryPrefix(context.Background(), p)
+}
+
+func (sv *StateVector) applyUnitaryPrefix(ctx context.Context, p *ir.Program) error {
+	if p == nil || max(1, p.NumQubits) != sv.N || ir.NeedsBind(p) {
+		return fmt.Errorf("simulate: incompatible or unbound unitary program")
 	}
+	if err := validateUnitaryOps(ctx, p.Ops, false); err != nil {
+		return err
+	}
+	var evolve func([]ir.Op) error
+	evolve = func(ops []ir.Op) error {
+		for _, op := range ops {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if op.Kind == ir.OpMEASURE {
+				return nil
+			}
+			if op.Kind == ir.OpPAR {
+				if err := evolve(op.Then); err != nil {
+					return err
+				}
+			} else if err := apply(sv, op); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return evolve(p.Ops)
+}
+
+// Validate the entire input before mutating a caller-owned pure state, including
+// operations after a measurement and nonunitary operations hidden inside PAR.
+func validateUnitaryOps(ctx context.Context, ops []ir.Op, nested bool) error {
+	measured := false
+	for _, op := range ops {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if measured && op.Kind != ir.OpMEASURE && op.Kind != ir.OpBARRIER {
+			return fmt.Errorf("simulate: mid-circuit measurement is not a unitary prefix operation")
+		}
+		switch op.Kind {
+		case ir.OpRESET:
+			return fmt.Errorf("simulate: RESET is not a unitary prefix operation")
+		case ir.OpIF, ir.OpWHILE, ir.OpSWITCH, ir.OpASSERT:
+			return fmt.Errorf("simulate: classical control %q is not a unitary prefix operation", op.Kind)
+		case ir.OpMEASURE:
+			if nested {
+				return fmt.Errorf("simulate: nested measurement is not a unitary prefix operation")
+			}
+			measured = true
+		case ir.OpPAR:
+			if err := validateUnitaryOps(ctx, op.Then, true); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func needsTrajectories(ops []ir.Op) bool {
+	for i, op := range ops {
+		switch op.Kind {
+		case ir.OpRESET, ir.OpIF, ir.OpWHILE, ir.OpSWITCH, ir.OpASSERT:
+			return true
+		case ir.OpMEASURE:
+			if i != len(ops)-1 || len(op.MeasTargets) > 0 {
+				return true
+			}
+		case ir.OpPAR:
+			if needsTrajectories(op.Then) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func runTrajectoryShots(ctx context.Context, p *ir.Program, shots, n int, noise NoiseModel, seed int64, captureClassical, reuse bool) (*Result, error) {
+	seed, generated := resolveSeed(seed)
 	rng := rand.New(rand.NewSource(seed))
 	counts := make(map[string]int)
+	var classicalCounts, jointReadoutCounts map[string]int
+	if captureClassical {
+		classicalCounts = map[string]int{}
+		jointReadoutCounts = map[string]int{}
+	}
+	ops := p.Ops
+	method := MethodTrajectory
+	var prefix, workspace *StateVector
+	var record []int
+	if reuse {
+		method = MethodTerminalPrefixReuse
+		prefix = newExecutionState(ctx, n)
+		// No operation in this prefix draws from the RNG. The suffix below
+		// keeps the original collapse and final sampling calls in shot order.
+		for _, op := range ops[:len(ops)-1] {
+			if err := applyTrajectory(ctx, prefix, op, nil, noise, rng, 0, 0); err != nil {
+				return nil, err
+			}
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		workspace = newExecutionState(ctx, n)
+		record = make([]int, n)
+		ops = ops[len(ops)-1:]
+	}
 	for s := 0; s < shots; s++ {
-		sv := New(n)
-		creg := make([]int, n)
-		for _, op := range p.Ops {
-			switch op.Kind {
-			case ir.OpMEASURE:
-				if err := applyMeasure(sv, op, creg, n, rng); err != nil {
-					return nil, err
-				}
-			case ir.OpIF:
-				ok, err := evalCond(creg, op)
-				if err != nil {
-					return nil, err
-				}
-				runBody := func(body []ir.Op) error {
-					for _, bop := range body {
-						if err := apply(sv, bop); err != nil {
-							return err
-						}
-						if bop.Kind != ir.OpRESET && bop.Kind != ir.OpBARRIER {
-							noise.ApplyAfterGate(sv, bop.Qubits, rng)
-						}
-					}
-					return nil
-				}
-				if ok {
-					if len(op.Then) > 0 {
-						if err := runBody(op.Then); err != nil {
-							return nil, err
-						}
-					} else if op.Body != nil {
-						if err := apply(sv, *op.Body); err != nil {
-							return nil, err
-						}
-						noise.ApplyAfterGate(sv, op.Body.Qubits, rng)
-					} else {
-						return nil, fmt.Errorf("simulate: IF missing body")
-					}
-				} else if len(op.Else) > 0 {
-					if err := runBody(op.Else); err != nil {
-						return nil, err
-					}
-				}
-			case ir.OpWHILE:
-				if op.MaxIter < 1 {
-					return nil, fmt.Errorf("simulate: WHILE requires MaxIter >= 1")
-				}
-				for iter := 0; iter < op.MaxIter; iter++ {
-					ok, err := evalCond(creg, op)
-					if err != nil {
-						return nil, err
-					}
-					if !ok {
-						break
-					}
-					for _, bop := range op.Then {
-						if bop.Kind == ir.OpMEASURE {
-							if err := applyMeasure(sv, bop, creg, n, rng); err != nil {
-								return nil, err
-							}
-							continue
-						}
-						if err := apply(sv, bop); err != nil {
-							return nil, err
-						}
-						if bop.Kind != ir.OpRESET && bop.Kind != ir.OpBARRIER {
-							noise.ApplyAfterGate(sv, bop.Qubits, rng)
-						}
-					}
-				}
-			case ir.OpSWITCH:
-				val, err := switchDisc(creg, op)
-				if err != nil {
-					return nil, err
-				}
-				var chosen []ir.Op
-				var def []ir.Op
-				matched := false
-				for _, arm := range op.Cases {
-					if arm.Default {
-						def = arm.Body
-						continue
-					}
-					if arm.Value == val {
-						chosen = arm.Body
-						matched = true
-						break
-					}
-				}
-				if !matched {
-					chosen = def
-				}
-				for _, bop := range chosen {
-					if err := apply(sv, bop); err != nil {
-						return nil, err
-					}
-					if bop.Kind != ir.OpRESET && bop.Kind != ir.OpBARRIER {
-						noise.ApplyAfterGate(sv, bop.Qubits, rng)
-					}
-				}
-			case ir.OpPAR:
-				for _, bop := range op.Then {
-					if err := apply(sv, bop); err != nil {
-						return nil, err
-					}
-					if bop.Kind != ir.OpRESET && bop.Kind != ir.OpBARRIER {
-						noise.ApplyAfterGate(sv, bop.Qubits, rng)
-					}
-				}
-			case ir.OpASSERT:
-				ok, err := evalCond(creg, op)
-				if err != nil {
-					return nil, err
-				}
-				if !ok {
-					return nil, fmt.Errorf("simulate: ASSERT failed (shot %d): %s", s, formatCond(op))
-				}
-			case ir.OpBARRIER:
-				// no-op
-			default:
-				if err := apply(sv, op); err != nil {
-					return nil, err
-				}
-				if op.Kind != ir.OpRESET {
-					noise.ApplyAfterGate(sv, op.Qubits, rng)
-				}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		sv, creg := workspace, record
+		if reuse {
+			copy(sv.amp, prefix.amp)
+			clear(creg)
+		} else {
+			sv = newExecutionState(ctx, n)
+			creg = make([]int, n)
+		}
+		for _, op := range ops {
+			if err := applyTrajectory(ctx, sv, op, creg, noise, rng, s, 0); err != nil {
+				return nil, err
 			}
 		}
 		// Final sample of full register (+ optional readout error)
-		one := sv.Sample(1, rng)
+		one, err := sv.sampleContext(ctx, 1, rng)
+		if err != nil {
+			return nil, err
+		}
 		for k, v := range one {
 			k = noise.ApplyReadout(k, rng)
 			counts[k] += v
+			if captureClassical {
+				bits := make([]byte, n)
+				for q, bit := range creg {
+					bits[n-1-q] = byte('0' + bit)
+				}
+				classical := string(bits)
+				classicalCounts[classical] += v
+				jointReadoutCounts[k+"/"+classical] += v
+			}
 		}
 	}
-	return &Result{NumQubits: n, Shots: shots, Counts: counts}, nil
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return &Result{ExecutionMethod: method, ClassicalCounts: classicalCounts, JointReadoutCounts: jointReadoutCounts, NumQubits: n, Shots: shots, Counts: counts, Seed: seed, SeedGenerated: generated}, nil
 }
 
 func applyMeasure(sv *StateVector, op ir.Op, creg []int, n int, rng *rand.Rand) error {
@@ -649,6 +901,9 @@ func applyMeasure(sv *StateVector, op ir.Op, creg []int, n int, rng *rand.Rand) 
 			return fmt.Errorf("simulate: MEASURE qubit %d out of range", q)
 		}
 		bit := sv.MeasureBit(q, rng)
+		if err := sv.executionError(); err != nil {
+			return err
+		}
 		dst := q
 		if i < len(op.MeasTargets) {
 			dst = op.MeasTargets[i]
@@ -842,16 +1097,13 @@ func apply(sv *StateVector, op ir.Op) error {
 		}
 		sv.CSWAP(q[0], q[1], q[2])
 	case ir.OpRESET:
-		if err := need(1, 0); err != nil {
-			return err
-		}
-		sv.Reset(q[0])
+		return fmt.Errorf("simulate: RESET requires stochastic trajectory execution")
 	case ir.OpBARRIER:
 		// no-op for simulation — only affects optimizer/scheduling.
 	default:
 		return fmt.Errorf("simulate: unsupported operation %q", op.Kind)
 	}
-	return nil
+	return sv.executionError()
 }
 
 // Print writes a terminal histogram to stdout, in the same visual format
@@ -859,7 +1111,11 @@ func apply(sv *StateVector, op ir.Op) error {
 // `quell run --backend local` and `quell run --backend ibm` (etc.) output
 // look consistent.
 func (r *Result) Print() {
-	fmt.Printf("\nResults — local simulator  (%d shots, %d qubits)\n\n", r.Shots, r.NumQubits)
+	origin := "supplied"
+	if r.SeedGenerated {
+		origin = "generated"
+	}
+	fmt.Printf("\nResults — local simulator  (%d shots, %d qubits, seed %d %s)\n\n", r.Shots, r.NumQubits, r.Seed, origin)
 
 	type kv struct {
 		k string

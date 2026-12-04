@@ -5,7 +5,9 @@
 package compile
 
 import (
+	"context"
 	"fmt"
+	"github.com/magnobit/quell/device"
 	"strings"
 
 	"github.com/magnobit/quell/internal/check"
@@ -41,6 +43,8 @@ var Targets = []Target{Qiskit, OpenQASM, OpenQASM2, Cirq, Braket, QSharp}
 // describe changes the optimizer made (e.g. dropped no-op gates, cancelled
 // gate pairs, fused rotations) — always empty when optimization is disabled.
 type CompileResult struct {
+	Optimization   *optimizer.ExplainReport
+	Routing        *RoutingReport
 	Code           string
 	Warnings       []string
 	OptimizerNotes []string
@@ -235,7 +239,7 @@ func CompileFileWithWarnings(path string, target Target, optimize bool) (Compile
 }
 
 func compileCircuit(c *parser.Circuit, target Target, optimize bool) (CompileResult, error) {
-	return compileCircuitOpts(c, target, CompileOptions{Optimize: optimize})
+	return compileCircuitOpts(context.Background(), c, target, CompileOptions{Optimize: optimize})
 }
 
 // CompileOptions selects how the IR optimizer runs before target emission.
@@ -243,6 +247,11 @@ func compileCircuit(c *parser.Circuit, target Target, optimize bool) (CompileRes
 // topology). Nil Coupling keeps the existing generic Optimize path.
 // Never pass a static teaching preset name as CouplingName for live data.
 type CompileOptions struct {
+	OptimizationLevel string
+	Device            string
+	Routing           string
+	RoutingSeed       int64
+
 	Optimize     bool
 	Coupling     [][2]int
 	CouplingName string
@@ -251,15 +260,28 @@ type CompileOptions struct {
 // CompileWithOptions is CompileWithWarnings plus optional coupling-aware
 // routing via optimizer.OptimizeWithOptions.
 func CompileWithOptions(src string, target Target, opts CompileOptions) (CompileResult, error) {
-	c, err := parser.Parse(src)
+	return CompileWithOptionsContext(context.Background(), src, target, opts)
+}
+
+func CompileWithOptionsContext(ctx context.Context, src string, target Target, opts CompileOptions) (CompileResult, error) {
+	if err := ctx.Err(); err != nil {
+		return CompileResult{}, err
+	}
+	c, err := parser.ParseContext(ctx, src)
 	if err != nil {
+		if cause := ctx.Err(); cause != nil {
+			return CompileResult{}, cause
+		}
 		log.Error("parse failed", "err", err, "target", string(target))
 		return CompileResult{}, qerr.Wrap(qerr.KindParse, "compile", err)
 	}
 	if err := check.Fail(c); err != nil {
 		return CompileResult{}, err
 	}
-	r, err := compileCircuitOpts(c, target, opts)
+	r, err := compileCircuitOpts(ctx, c, target, opts)
+	if cause := ctx.Err(); cause != nil {
+		return CompileResult{}, cause
+	}
 	if err != nil {
 		log.Error("compile failed", "err", err, "target", string(target), "qubits", c.NumQubits)
 		return CompileResult{}, qerr.Compile("compile", err)
@@ -267,7 +289,49 @@ func CompileWithOptions(src string, target Target, opts CompileOptions) (Compile
 	return r, nil
 }
 
-func compileCircuitOpts(c *parser.Circuit, target Target, opts CompileOptions) (CompileResult, error) {
+func compileCircuitOpts(ctx context.Context, c *parser.Circuit, target Target, opts CompileOptions) (CompileResult, error) {
+	if err := ctx.Err(); err != nil {
+		return CompileResult{}, err
+	}
+	if opts.OptimizationLevel != "" {
+		original := ir.Lower(c)
+		p, steps, err := optimizer.OptimizeLevelContext(ctx, original, opts.OptimizationLevel)
+		if err != nil {
+			return CompileResult{}, err
+		}
+		report := optimizer.Report(opts.Device, original, steps)
+		var route *RoutingReport
+		if opts.Routing != "" {
+			p, route, err = RouteDeviceContext(ctx, p, opts.Device, opts.Routing, opts.RoutingSeed, false)
+			if err != nil {
+				return CompileResult{}, err
+			}
+			if err = checkRoutedTarget(p, target); err != nil {
+				return CompileResult{}, err
+			}
+			report.Final = optimizer.Report(opts.Device, p, nil).Final
+			report.Routing = route
+		} else if opts.Device != "" || len(opts.Coupling) > 0 {
+			return CompileResult{}, fmt.Errorf("explicit optimization levels with a device require --routing")
+		}
+		code, notes, err := compiler.CompileProgram(p, target, false)
+		return CompileResult{Code: code, Warnings: c.Warnings, OptimizerNotes: notes, NumQubits: c.NumQubits, NumInstructions: len(c.Instructions), Routing: route, Optimization: &report}, err
+	}
+
+	if opts.Routing != "" {
+		if len(opts.Coupling) > 0 {
+			return CompileResult{}, fmt.Errorf("use a device profile with explicit routing")
+		}
+		p, report, err := RouteDeviceContext(ctx, ir.Lower(c), opts.Device, opts.Routing, opts.RoutingSeed, opts.Optimize)
+		if err != nil {
+			return CompileResult{}, err
+		}
+		if err := checkRoutedTarget(p, target); err != nil {
+			return CompileResult{}, err
+		}
+		code, notes, err := compiler.CompileProgram(p, target, false)
+		return CompileResult{Code: code, OptimizerNotes: notes, Warnings: c.Warnings, NumQubits: c.NumQubits, NumInstructions: len(c.Instructions), Routing: report}, err
+	}
 	var code string
 	var notes []string
 	var err error
@@ -289,4 +353,55 @@ func compileCircuitOpts(c *parser.Circuit, target Target, opts CompileOptions) (
 		notes = []string{}
 	}
 	return CompileResult{Code: code, Warnings: warnings, OptimizerNotes: notes, NumQubits: c.NumQubits, NumInstructions: len(c.Instructions)}, nil
+}
+
+type RoutingReport = optimizer.RoutingReport
+
+// RouteDevice applies explicit routing and returns the physical program and layout.
+func RouteDevice(p *ir.Program, id, method string, seed int64, optimize bool) (*ir.Program, *RoutingReport, error) {
+	return RouteDeviceContext(context.Background(), p, id, method, seed, optimize)
+}
+
+func RouteDeviceContext(ctx context.Context, p *ir.Program, id, method string, seed int64, optimize bool) (*ir.Program, *RoutingReport, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	prof, err := device.Get(id)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := device.CheckProgram(prof, p); err != nil {
+		return nil, nil, err
+	}
+	view, err := device.RoutingView(prof)
+	if err != nil {
+		return nil, nil, err
+	}
+	if optimize {
+		p, _ = optimizer.Optimize(p)
+	}
+	return optimizer.RouteForTargetContext(ctx, p, view, method, seed)
+}
+
+// CheckRoutedTargets rejects output formats that cannot preserve routed readout.
+func CheckRoutedTargets(p *ir.Program, targets []Target) error {
+	for _, target := range targets {
+		if err := checkRoutedTarget(p, target); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func checkRoutedTarget(p *ir.Program, target Target) error {
+	switch string(target) {
+	case "openqasm", "openqasm2", "openqasm3", "qiskit":
+		return nil
+	}
+	for _, op := range p.Ops {
+		if op.Kind == ir.OpMEASURE {
+			return fmt.Errorf("target %s does not support explicit routed measurement", target)
+		}
+	}
+	return nil
 }

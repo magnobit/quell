@@ -10,16 +10,20 @@ import (
 	"encoding/json"
 
 	"github.com/magnobit/quell/compile"
+	"github.com/magnobit/quell/device"
 	"github.com/magnobit/quell/internal/check"
 	"github.com/magnobit/quell/internal/compiler"
 	"github.com/magnobit/quell/internal/ir"
 	"github.com/magnobit/quell/internal/optequiv"
+	"github.com/magnobit/quell/internal/optimizer"
 	"github.com/magnobit/quell/internal/parser"
 	"github.com/spf13/cobra"
 )
 
 func newCompileCmd() *cobra.Command {
-	var target, outFile string
+	var routing, optimizationLevel string
+	var routingSeed int64
+	var target, outFile, deviceID string
 	var optimize, noOptimize, verifyOptimization bool
 	var paramFlags, paramSetFlags []string
 
@@ -36,12 +40,16 @@ func newCompileCmd() *cobra.Command {
   quell compile --verify-optimization bell.quell`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if !strings.HasSuffix(args[0], ".quell") {
+			path, err := projectEntry(args[0])
+			if err != nil {
+				return err
+			}
+			if !strings.HasSuffix(path, ".quell") {
 				return fmt.Errorf("expected a .quell file, got: %s", args[0])
 			}
 			// ParseFile (not Parse) so "import" lines resolve relative to
 			// this file's directory, or against an installed package.
-			circ, err := parser.ParseFile(args[0])
+			circ, err := parser.ParseFile(path)
 			if err != nil {
 				return fmt.Errorf("parse error: %w", err)
 			}
@@ -108,6 +116,64 @@ func newCompileCmd() *cobra.Command {
 				}
 			}
 
+			if len(optimizationLevel) == 1 {
+				optimizationLevel = "O" + optimizationLevel
+			}
+			if optimizationLevel != "" {
+				if verifyOptimization {
+					return fmt.Errorf("explicit optimization levels cannot be combined with --verify-optimization")
+				}
+				if deviceID != "" && routing == "" {
+					return fmt.Errorf("explicit optimization levels with a device require --routing")
+				}
+				for i, program := range programs {
+					next, steps, err := optimizer.OptimizeLevel(program, optimizationLevel)
+					if err != nil {
+						return err
+					}
+					programs[i] = next
+					fmt.Fprint(cmd.ErrOrStderr(), optimizer.FormatExplain(steps))
+				}
+				useOptimized = false
+			}
+
+			if routing != "" {
+				for i, program := range programs {
+					routed, report, err := compile.RouteDevice(program, deviceID, routing, routingSeed, useOptimized)
+					if err != nil {
+						return err
+					}
+					targets, err := compile.ResolveTargets(target)
+					if err != nil {
+						return err
+					}
+					if err := compile.CheckRoutedTargets(routed, targets); err != nil {
+						return err
+					}
+					programs[i] = routed
+					fmt.Fprintf(cmd.ErrOrStderr(), "Routing: %s seed=%d swaps=%d depth=%d layout=%v\n", report.Method, report.Seed, report.Swaps, report.Depth, report.FinalLayout)
+				}
+				useOptimized = false
+			} else if deviceID != "" {
+				prof, err := device.Get(deviceID)
+				if err != nil {
+					return err
+				}
+				view, err := device.OptimizerView(prof)
+				if err != nil {
+					return err
+				}
+				for i, program := range programs {
+					if err := device.CheckProgram(prof, program); err != nil {
+						return err
+					}
+					routed, _ := optimizer.OptimizeForTarget(program, view)
+					programs[i] = routed
+				}
+				useOptimized = false
+				fmt.Printf("Device  : %s (%s, %s)\n", prof.ID, prof.Kind, prof.Topology)
+			}
+
 			targets, err := compile.ResolveTargets(target)
 			if err != nil {
 				return err
@@ -155,7 +221,11 @@ func newCompileCmd() *cobra.Command {
 	}
 
 	f := cmd.Flags()
-	f.StringVar(&target, "target", string(compiler.TargetOpenQASM), "one target, a comma-separated list, or all")
+	f.StringVar(&target, "target", string(compiler.TargetOpenQASM), "output language: openqasm, qiskit, cirq, braket, qsharp, or all")
+	f.StringVarP(&optimizationLevel, "optimization-level", "O", "", "optimization policy O0..O3 (also -O0 through -O3)")
+	f.StringVar(&routing, "routing", "", "routing method: shortest, lookahead, sabre")
+	f.Int64Var(&routingSeed, "routing-seed", 1, "deterministic SABRE tie-breaking seed")
+	f.StringVar(&deviceID, "device", "", "device profile for routing and compatibility; not an output language")
 	f.StringVarP(&outFile, "output", "o", "", "write compiled output to file instead of stdout")
 	f.BoolVar(&optimize, "optimize", true, "enable the IR optimizer (default)")
 	f.BoolVar(&noOptimize, "no-optimize", false, "disable the IR optimizer")

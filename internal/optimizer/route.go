@@ -3,6 +3,7 @@
 package optimizer
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/magnobit/quell/internal/ir"
@@ -31,10 +32,24 @@ func OptimizeWithOptions(p *ir.Program, opts Options) (*ir.Program, []string) {
 	return cur, notes
 }
 
+// RouteShortestPath runs only the existing coupling pass.
+func RouteShortestPath(p *ir.Program, m *topology.CouplingMap) (*ir.Program, []string) {
+	return routeToCoupling(p, m)
+}
+
 // routeToCoupling inserts SWAP chains so CNOT/CZ/SWAP targets are adjacent.
 func routeToCoupling(p *ir.Program, m *topology.CouplingMap) (*ir.Program, []string) {
+	out, notes, _ := routeToCouplingLayout(p, m)
+	return out, notes
+}
+
+func routeToCouplingLayout(p *ir.Program, m *topology.CouplingMap) (*ir.Program, []string, []int) {
+	return routeToCouplingLayoutContext(context.Background(), p, m)
+}
+
+func routeToCouplingLayoutContext(ctx context.Context, p *ir.Program, m *topology.CouplingMap) (*ir.Program, []string, []int) {
 	if m == nil || p == nil {
-		return p, nil
+		return p, nil, nil
 	}
 	var notes []string
 	var out []ir.Op
@@ -68,9 +83,10 @@ func routeToCoupling(p *ir.Program, m *topology.CouplingMap) (*ir.Program, []str
 	}
 
 	for _, op := range p.Ops {
-		kind := op.Kind
-		needsRoute := kind == ir.OpCNOT || kind == ir.OpCZ || kind == ir.OpSWAP ||
-			kind == ir.OpCRX || kind == ir.OpCRY || kind == ir.OpCRZ
+		if ctx.Err() != nil {
+			return nil, nil, nil
+		}
+		needsRoute := routablePair(op)
 		if !needsRoute || len(op.Qubits) < 2 {
 			cp := op
 			cp.Qubits = remap(op.Qubits)
@@ -116,18 +132,7 @@ func routeToCoupling(p *ir.Program, m *topology.CouplingMap) (*ir.Program, []str
 	} else {
 		notes = append(notes, fmt.Sprintf("routing (%s): circuit already coupling-compliant", m.Name))
 	}
-	return &ir.Program{
-		NumQubits:             p.NumQubits,
-		Ops:                   out,
-		Params:                append([]string(nil), p.Params...),
-		Host:                  append([]ir.HostLocal(nil), p.Host...),
-		Funcs:                 append([]ir.HostFunc(nil), p.Funcs...),
-		NoiseDepolarizing:     p.NoiseDepolarizing,
-		NoiseAmplitudeDamping: p.NoiseAmplitudeDamping,
-		NoisePhaseDamping:     p.NoisePhaseDamping,
-		NoiseBitFlip:          p.NoiseBitFlip,
-		NoiseReadout:          p.NoiseReadout,
-	}, notes
+	return withOps(p, out), notes, phys
 }
 
 func noiseScoreNote(p *ir.Program) []string {
