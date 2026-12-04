@@ -1,0 +1,1 @@
+{"config":{"code":"rotated-surface","parameter":3,"initial":"plus","rounds":3,"shots":256,"seed":42,"decoder":"surface-mwpm-v1","noise":{"model":"phenomenological-pauli-v1","x":0.01,"y":0.01,"z":0.01,"measurement":0.01},"decoding":{"boundary":"perfect-final-v1","y_model":"independent-css-marginals-v1","max_defects":16}}}
