@@ -1,0 +1,6 @@
+schema: 1
+name: vqe
+version: 0.1.0
+language: 0.10.0
+entry: main.quell
+require: []

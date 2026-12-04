@@ -1,0 +1,18 @@
+{
+  "Bell": {
+    "prefix": "bell",
+    "body": [
+      "H 0",
+      "CNOT 0 1",
+      "MEASURE"
+    ]
+  },
+  "Rotation": {
+    "prefix": "rotation",
+    "body": [
+      "PARAM theta : angle",
+      "RY theta 0",
+      "MEASURE"
+    ]
+  }
+}

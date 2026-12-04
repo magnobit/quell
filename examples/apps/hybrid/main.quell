@@ -1,0 +1,3 @@
+PARAM theta : angle
+observable energy = Z(0)
+RY theta 0

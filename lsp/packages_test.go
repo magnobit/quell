@@ -34,7 +34,7 @@ func TestPackageLockDiagnostics(t *testing.T) {
 	if err := pkgmgr.SaveLock(dir, lock); err != nil {
 		t.Fatal(err)
 	}
-	if msgs := diagMessages(packageDiagnostics(uri, src)); hasPrefix(msgs, "checksum") || hasPrefix(msgs, "unresolved") {
+	if msgs := diagMessages(packageDiagnostics(uri, src, os.ReadFile)); hasPrefix(msgs, "checksum") || hasPrefix(msgs, "unresolved") {
 		t.Fatalf("valid lock: %v", msgs)
 	}
 
@@ -42,7 +42,7 @@ func TestPackageLockDiagnostics(t *testing.T) {
 	if err := pkgmgr.SaveLock(dir, lock); err != nil {
 		t.Fatal(err)
 	}
-	if !hasPrefix(diagMessages(packageDiagnostics(uri, src)), "checksum") {
+	if !hasPrefix(diagMessages(packageDiagnostics(uri, src, os.ReadFile)), "checksum") {
 		t.Fatal("wrong checksum was not diagnosed")
 	}
 
@@ -53,7 +53,7 @@ func TestPackageLockDiagnostics(t *testing.T) {
 	if err := pkgmgr.SaveLock(dir, lock); err != nil {
 		t.Fatal(err)
 	}
-	if !hasPrefix(diagMessages(packageDiagnostics(uri, src)), "version conflict") {
+	if !hasPrefix(diagMessages(packageDiagnostics(uri, src, os.ReadFile)), "version conflict") {
 		t.Fatal("version conflict was not diagnosed")
 	}
 
@@ -61,16 +61,16 @@ func TestPackageLockDiagnostics(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("QUELL_PKG_STRICT", "1")
-	if !hasPrefix(diagMessages(packageDiagnostics(uri, src)), "strict") {
+	if !hasPrefix(diagMessages(packageDiagnostics(uri, src, os.ReadFile)), "strict") {
 		t.Fatal("strict mode did not require a lock")
 	}
 
 	missing := "import \"./missing.quell\"\nMEASURE\n"
-	if !hasPrefix(diagMessages(packageDiagnostics(uri, missing)), "unresolved") && !hasPrefix(diagMessages(packageDiagnostics(uri, missing)), "strict") {
+	if !hasPrefix(diagMessages(packageDiagnostics(uri, missing, os.ReadFile)), "unresolved") && !hasPrefix(diagMessages(packageDiagnostics(uri, missing, os.ReadFile)), "strict") {
 		t.Fatal("missing import was not unresolved")
 	}
 	foundUnresolved := false
-	for _, m := range diagMessages(packageDiagnostics(uri, missing)) {
+	for _, m := range diagMessages(packageDiagnostics(uri, missing, os.ReadFile)) {
 		if strings.Contains(m, "unresolved") {
 			foundUnresolved = true
 		}

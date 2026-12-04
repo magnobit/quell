@@ -20,6 +20,7 @@ import (
 // GetOne/Get can be tested against a real "git clone" without needing
 // network access. Skips the test if git isn't available.
 func newFixtureRepo(t *testing.T) (repoDir, fileURL string) {
+	t.Setenv("QUELL_ALLOW_GIT_FETCH", "1")
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not available")

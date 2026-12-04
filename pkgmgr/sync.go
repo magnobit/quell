@@ -4,6 +4,7 @@ package pkgmgr
 
 import (
 	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io/fs"
 	"os"
@@ -86,6 +87,7 @@ func matchLock(m *Manifest, lock *Lock) error {
 		if !ok {
 			return fmt.Errorf("lock does not contain %s", req.Source)
 		}
+		delete(have, req.Source)
 		if e.Version != req.Version {
 			return fmt.Errorf("lock version for %s is %q, manifest says %q", req.Source, e.Version, req.Version)
 		}
@@ -125,11 +127,17 @@ func HashTree(root string) (string, error) {
 		if err != nil {
 			return err
 		}
+		if d.Type()&fs.ModeSymlink != 0 {
+			return fmt.Errorf("dependency contains symlink: %s", path)
+		}
 		if d.IsDir() {
 			if d.Name() == ".git" {
 				return filepath.SkipDir
 			}
 			return nil
+		}
+		if !d.Type().IsRegular() {
+			return fmt.Errorf("dependency contains non-regular file: %s", path)
 		}
 		files = append(files, path)
 		return nil
@@ -137,7 +145,7 @@ func HashTree(root string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	sort.Strings(files)
+	sort.Slice(files, func(i, j int) bool { return filepath.ToSlash(files[i]) < filepath.ToSlash(files[j]) })
 	h := sha256.New()
 	for _, path := range files {
 		rel, err := filepath.Rel(root, path)
@@ -148,10 +156,68 @@ func HashTree(root string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		h.Write([]byte(rel))
+		h.Write([]byte(filepath.ToSlash(rel)))
 		h.Write([]byte{0})
 		h.Write(data)
 		h.Write([]byte{0})
 	}
 	return fmt.Sprintf("%x", h.Sum(nil)), nil
+}
+
+// VerifyOffline checks the installed dependencies without fetching or writing files.
+func VerifyOffline(root string, m *Manifest) error {
+	if m.Schema != 1 {
+		return fmt.Errorf("offline verification requires manifest schema 1")
+	}
+	if _, err := os.Stat(filepath.Join(root, LockFile)); err != nil {
+		return fmt.Errorf("offline lock: %w", err)
+	}
+	lock, err := LoadLock(root)
+	if err != nil {
+		return err
+	}
+	if lock.Schema != LockSchema || len(lock.Require) != len(m.Require) {
+		return fmt.Errorf("manifest and lock dependency sets differ")
+	}
+	if err := matchLock(m, lock); err != nil {
+		return err
+	}
+	base, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	for _, entry := range lock.Require {
+		source := entry.Source
+		parts := strings.Split(source, "/")
+		if len(parts) < 2 || strings.ContainsAny(source, ":\\%") || entry.Version == "" || !filepath.IsLocal(entry.Version) || strings.ContainsAny(entry.Version, "/\\") {
+			return fmt.Errorf("invalid offline dependency source or version: %q", source)
+		}
+		for _, part := range parts {
+			if part == "" || part == "." || part == ".." || !filepath.IsLocal(part) {
+				return fmt.Errorf("invalid dependency source %q", source)
+			}
+		}
+		if seen[strings.ToLower(source)] {
+			return fmt.Errorf("duplicate locked dependency %q", source)
+		}
+		seen[strings.ToLower(source)] = true
+		sum, err := hex.DecodeString(entry.SHA256)
+		if err != nil || len(sum) != sha256.Size {
+			return fmt.Errorf("invalid checksum for %q", source)
+		}
+		dir := destPath(root, source)
+		if name, ok := strings.CutPrefix(source, registrySourcePrefix); ok {
+			dir = registryDestPath(root, name, entry.Version)
+		}
+		physical, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			return fmt.Errorf("missing installed dependency %q: %w", source, err)
+		}
+		relative, err := filepath.Rel(root, dir)
+		if err != nil || !filepath.IsLocal(relative) || physical != filepath.Join(base, relative) {
+			return fmt.Errorf("dependency uses a symlink or escapes project root: %q", source)
+		}
+	}
+	return enforceChecksums(root, lock)
 }

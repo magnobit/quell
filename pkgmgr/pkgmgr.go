@@ -24,16 +24,15 @@
 package pkgmgr
 
 import (
-	"archive/tar"
-	"compress/gzip"
+	"context"
 	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -44,6 +43,12 @@ import (
 const ManifestFile = "quell.pkg.yml"
 
 type Manifest struct {
+	Schema   int    `yaml:"schema,omitempty"`
+	Name     string `yaml:"name,omitempty"`
+	Version  string `yaml:"version,omitempty"`
+	Language string `yaml:"language,omitempty"`
+	Entry    string `yaml:"entry,omitempty"`
+
 	Require []Requirement `yaml:"require"`
 }
 
@@ -82,7 +87,7 @@ func manifestPath(projectRoot string) string {
 // an error — it's an empty manifest (a brand new project before its first
 // `quell pkg add`).
 func LoadManifest(projectRoot string) (*Manifest, error) {
-	data, err := os.ReadFile(manifestPath(projectRoot))
+	data, err := readPackageMetadata(projectRoot, ManifestFile)
 	if os.IsNotExist(err) {
 		return &Manifest{}, nil
 	}
@@ -92,6 +97,9 @@ func LoadManifest(projectRoot string) (*Manifest, error) {
 	var m Manifest
 	if err := yaml.Unmarshal(data, &m); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", ManifestFile, err)
+	}
+	if len(m.Require) > 64 {
+		return nil, fmt.Errorf("package manifest exceeds 64 requirements")
 	}
 	return &m, nil
 }
@@ -107,6 +115,9 @@ func SaveManifest(projectRoot string, m *Manifest) error {
 // AddRequirement adds source@version to the manifest (updating the version
 // in place if source is already required), saves it, and fetches it.
 func AddRequirement(projectRoot, source, version string) (*Manifest, error) {
+	if err := validateRequirement(Requirement{Source: source, Version: version}); err != nil {
+		return nil, err
+	}
 	m, err := LoadManifest(projectRoot)
 	if err != nil {
 		return nil, err
@@ -120,6 +131,9 @@ func AddRequirement(projectRoot, source, version string) (*Manifest, error) {
 		}
 	}
 	if !found {
+		if len(m.Require) >= 64 {
+			return nil, fmt.Errorf("package manifest exceeds 64 requirements")
+		}
 		m.Require = append(m.Require, Requirement{Source: source, Version: version})
 	}
 	if err := SaveManifest(projectRoot, m); err != nil {
@@ -130,8 +144,10 @@ func AddRequirement(projectRoot, source, version string) (*Manifest, error) {
 
 // Get fetches every requirement in m — see GetOne for where each kind lands.
 func Get(projectRoot string, m *Manifest) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
 	for _, req := range m.Require {
-		if err := GetOne(projectRoot, req); err != nil {
+		if err := getOne(ctx, projectRoot, req); err != nil {
 			return fmt.Errorf("%s: %w", req.Source, err)
 		}
 	}
@@ -150,6 +166,22 @@ const registrySourcePrefix = "registry/"
 //   - anything else: a fresh git clone if not already present under
 //     .quell/pkg/, otherwise a fetch + checkout to (re)pin it to req.Version.
 func GetOne(projectRoot string, req Requirement) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	return getOne(ctx, projectRoot, req)
+}
+func getOne(ctx context.Context, projectRoot string, req Requirement) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	var err error
+	projectRoot, err = filepath.Abs(projectRoot)
+	if err != nil {
+		return err
+	}
+	if err := validateRequirement(req); err != nil {
+		return err
+	}
 	if req.Source == "" {
 		return fmt.Errorf("requirement has no source")
 	}
@@ -159,17 +191,38 @@ func GetOne(projectRoot string, req Requirement) error {
 			return fmt.Errorf("registry package %q requires a version", name)
 		}
 		dest := registryDestPath(projectRoot, name, req.Version)
-		if _, err := os.Stat(dest); err == nil {
-			return nil // already fetched at this exact version
+		if err := safeCachePath(projectRoot, dest); err != nil {
+			return err
 		}
-		return fetchRegistryPackage(dest, name, req.Version)
+		if _, err := os.Stat(dest); err == nil {
+			return validateCachedPackage(dest, "") // no symlink-bearing or executable cache configuration
+		}
+		return fetchRegistryPackage(ctx, dest, name, req.Version)
 	}
 
 	dest := destPath(projectRoot, req.Source)
-	if _, err := os.Stat(filepath.Join(dest, ".git")); err == nil {
-		return updatePackage(dest, req.Version)
+	if err := safeCachePath(projectRoot, dest); err != nil {
+		return err
 	}
-	return clonePackage(req.Source, dest, req.Version)
+	if _, err := os.Stat(filepath.Join(dest, ".git")); err == nil {
+		if err := validateCachedPackage(dest, cloneURL(req.Source)); err != nil {
+			return err
+		}
+		if os.Getenv("QUELL_ALLOW_GIT_FETCH") != "1" {
+			return fmt.Errorf("Git package mutation is disabled; explicitly trust the source and set QUELL_ALLOW_GIT_FETCH=1, or restore an offline locked mirror")
+		}
+		if err := updatePackage(ctx, dest, req.Version); err != nil {
+			return err
+		}
+		return validateCachedPackage(dest, cloneURL(req.Source))
+	}
+	if os.Getenv("QUELL_ALLOW_GIT_FETCH") != "1" {
+		return fmt.Errorf("Git package fetch is disabled; explicitly trust the source and set QUELL_ALLOW_GIT_FETCH=1, or restore an offline locked mirror")
+	}
+	if err := clonePackage(ctx, req.Source, dest, req.Version); err != nil {
+		return err
+	}
+	return validateCachedPackage(dest, cloneURL(req.Source))
 }
 
 // registryDestPath matches the layout cmd/quell/pkgcmd.go's install command
@@ -192,53 +245,31 @@ func RegistryBase() string {
 
 // fetchRegistryPackage downloads name@version's tarball from the hosted
 // registry and extracts its .quell files into dest.
-func fetchRegistryPackage(dest, name, version string) error {
+func fetchRegistryPackage(ctx context.Context, dest, name, version string) error {
 	url := fmt.Sprintf("%s/packages/%s/%s/download", RegistryBase(), name, version)
-	resp, err := http.Get(url)
+	client := &http.Client{Timeout: 30 * time.Second}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return fmt.Errorf("registry fetch %s@%s: %w", name, version, err)
+		return err
+	}
+	resp, err := client.Do(request)
+	if err != nil {
+		return err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("registry fetch %s@%s: %s: %s", name, version, resp.Status, strings.TrimSpace(string(body)))
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return fmt.Errorf("registry fetch: %s: %s", resp.Status, strings.TrimSpace(string(body)))
 	}
-
-	if err := os.MkdirAll(dest, 0755); err != nil {
+	stage, err := os.MkdirTemp(filepath.Dir(dest), ".quell-download-")
+	if err != nil {
 		return err
 	}
-	gz, err := gzip.NewReader(resp.Body)
-	if err != nil {
-		return fmt.Errorf("registry package %s@%s: not a gzip tarball: %w", name, version, err)
+	defer os.RemoveAll(stage)
+	if err := extractRegistry(resp.Body, stage); err != nil {
+		return err
 	}
-	defer gz.Close()
-	tr := tar.NewReader(gz)
-	for {
-		hdr, err := tr.Next()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return err
-		}
-		if hdr.Typeflag != tar.TypeReg {
-			continue
-		}
-		// filepath.Base strips any directory components a malicious or
-		// malformed tarball entry might carry (e.g. "../../etc/passwd") —
-		// every file lands flat in dest regardless of what the entry claims.
-		outPath := filepath.Join(dest, filepath.Base(hdr.Name))
-		f, err := os.Create(outPath)
-		if err != nil {
-			return err
-		}
-		if _, err := io.Copy(f, tr); err != nil {
-			f.Close()
-			return err
-		}
-		f.Close()
-	}
-	return nil
+	return os.Rename(stage, dest)
 }
 
 // destPath is the local cache directory for source, under
@@ -259,7 +290,7 @@ func destPath(projectRoot, source string) string {
 	return filepath.Join(projectRoot, ".quell", "pkg", filepath.FromSlash(clean))
 }
 
-func clonePackage(source, dest, version string) error {
+func clonePackage(ctx context.Context, source, dest, version string) error {
 	if err := os.MkdirAll(filepath.Dir(dest), 0755); err != nil {
 		return err
 	}
@@ -268,9 +299,9 @@ func clonePackage(source, dest, version string) error {
 	if version != "" {
 		args = append(args, "--branch", version)
 	}
-	args = append(args, url, dest)
+	args = append(args, "--", url, dest)
 
-	out, err := exec.Command("git", args...).CombinedOutput()
+	out, err := boundedGit(ctx, args...)
 	if err != nil {
 		return fmt.Errorf("git clone %s: %w: %s", url, err, strings.TrimSpace(string(out)))
 	}
@@ -289,15 +320,15 @@ func cloneURL(source string) string {
 	return "https://" + source + ".git"
 }
 
-func updatePackage(dest, version string) error {
+func updatePackage(ctx context.Context, dest, version string) error {
 	ref := version
 	if ref == "" {
 		ref = "HEAD"
 	}
-	if out, err := exec.Command("git", "-C", dest, "fetch", "--depth", "1", "origin", ref).CombinedOutput(); err != nil {
+	if out, err := boundedGit(ctx, "-C", dest, "fetch", "--depth", "1", "--", "origin", ref); err != nil {
 		return fmt.Errorf("git fetch: %w: %s", err, strings.TrimSpace(string(out)))
 	}
-	if out, err := exec.Command("git", "-C", dest, "checkout", "FETCH_HEAD").CombinedOutput(); err != nil {
+	if out, err := boundedGit(ctx, "-C", dest, "checkout", "FETCH_HEAD"); err != nil {
 		return fmt.Errorf("git checkout: %w: %s", err, strings.TrimSpace(string(out)))
 	}
 	return nil

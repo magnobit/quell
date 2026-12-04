@@ -1,0 +1,26 @@
+{
+  "scopeName": "source.quell",
+  "patterns": [
+    {
+      "name": "comment.line.double-slash.quell",
+      "match": "//.*$"
+    },
+    {
+      "name": "string.quoted.double.quell",
+      "begin": "\"",
+      "end": "\""
+    },
+    {
+      "name": "keyword.control.quell",
+      "match": "\\b(import|let|var|fn|return|if|else|for|while|PARAM|MEASURE|RESET|ASSERT|observable|GATE|qubit|quantum)\\b"
+    },
+    {
+      "name": "support.function.quell",
+      "match": "\\b(H|X|Y|Z|S|T|SX|CNOT|CZ|SWAP|RX|RY|RZ|CRX|CRY|CRZ|CCX)\\b"
+    },
+    {
+      "name": "constant.numeric.quell",
+      "match": "\\b\\d+(?:\\.\\d+)?\\b"
+    }
+  ]
+}

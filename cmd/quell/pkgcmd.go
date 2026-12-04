@@ -37,6 +37,7 @@ recorded in quell.pkg.yml so a fresh 'quell pkg get' reproduces it too.`,
 	}
 	cmd.AddCommand(newPkgAddCmd())
 	cmd.AddCommand(newPkgGetCmd())
+	cmd.AddCommand(newPkgRestoreCmd())
 	cmd.AddCommand(newPkgListCmd())
 	cmd.AddCommand(newPkgInstallCmd())
 	cmd.AddCommand(newPkgPublishCmd())
@@ -249,5 +250,27 @@ func newPkgPublishCmd() *cobra.Command {
 	cmd.Flags().StringVar(&version, "version", "0.1.0", "package version")
 	cmd.Flags().StringVar(&desc, "description", "", "short description")
 	cmd.Flags().StringVar(&token, "token", "", "Labs auth token (or QUELL_AUTH_TOKEN)")
+	return cmd
+}
+
+func newPkgRestoreCmd() *cobra.Command {
+	var from string
+	cmd := &cobra.Command{
+		Use:   "restore --from <directory>",
+		Short: "Restore locked packages from a local .quell/pkg mirror",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			root := pkgRoot()
+			manifest, err := pkgmgr.LoadManifest(root)
+			if err != nil {
+				return err
+			}
+			return pkgmgr.RestoreOffline(root, manifest, from)
+		},
+	}
+	cmd.Flags().StringVar(&from, "from", "", "Local directory containing the package cache")
+	if err := cmd.MarkFlagRequired("from"); err != nil {
+		panic(err)
+	}
 	return cmd
 }
