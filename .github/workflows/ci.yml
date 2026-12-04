@@ -49,6 +49,23 @@ jobs:
           go install golang.org/x/vuln/cmd/govulncheck@latest
           govulncheck ./...
 
+  go-mod-version:
+    name: Build with go.mod Go version
+    runs-on: ubuntu-latest
+    # Downstream modules (quell-cli, qubitlabs-platform) build with the Go
+    # version declared in go.mod, so make sure that toolchain still compiles
+    # and vets everything, not only the latest stable release.
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Build
+        run: go build ./...
+      - name: Vet
+        run: go vet ./...
+
   live-validate:
     name: Live provider validation
     if: github.event_name == 'workflow_dispatch' && inputs.live
