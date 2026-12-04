@@ -4,8 +4,12 @@ package cudaq
 
 import (
 	"bytes"
+	"context"
+	"github.com/magnobit/quell/internal/ir"
+	"github.com/magnobit/quell/internal/processio"
 	"os/exec"
 	"strings"
+	"time"
 )
 
 // Installation is what this process can actually run.
@@ -22,6 +26,12 @@ type Installation struct {
 // A missing module leaves every flag false. A CPU sample that succeeds
 // sets Engine to cudaq and Selected to qpp-cpu.
 func Probe() Installation {
+	return ProbeContext(context.Background())
+}
+
+func ProbeContext(ctx context.Context) Installation {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
 	var inst Installation
 	py, err := exec.LookPath("python")
 	if err != nil {
@@ -30,8 +40,9 @@ func Probe() Installation {
 			return inst
 		}
 	}
-	cmd := exec.Command(py, "-c", "import cudaq\nprint('installed')\nnames=[]\ntry:\n    names=[getattr(t,'name',str(t)) for t in cudaq.get_targets()]\nexcept Exception:\n    pass\nprint('TARGETS '+','.join(names))\n")
-	out, err := cmd.CombinedOutput()
+	cmd := exec.CommandContext(ctx, py, "-I", "-B", "-c", "import cudaq\nprint('installed')\nnames=[]\ntry:\n    names=[getattr(t,'name',str(t)) for t in cudaq.get_targets()]\nexcept Exception:\n    pass\nprint('TARGETS '+','.join(names))\n")
+	cmd.WaitDelay = time.Second
+	out, _, err := processio.Capture(cmd, cancel)
 	if err != nil || !bytes.Contains(out, []byte("installed")) {
 		return inst
 	}
@@ -43,33 +54,23 @@ func Probe() Installation {
 		}
 	}
 	if strings.Contains(names, "qpp-cpu") || names == "" {
-		if _, err := Run("H 0\nMEASURE\n", 8); err == nil {
+		if _, err := RunContext(ctx, "H 0\nMEASURE\n", 8); err == nil {
 			inst.CPU = true
 			inst.Selected = "qpp-cpu"
 			inst.Engine = "cudaq"
 		}
 	}
-	if gpuTarget(names) && nvidiaPresent() {
-		if runGPU(py) == nil {
-			inst.GPU = true
+	if nvidiaPresent() {
+		p := &ir.Program{NumQubits: 2, Ops: []ir.Op{{Kind: ir.OpH, Qubits: []int{0}}, {Kind: ir.OpCNOT, Qubits: []int{0, 1}}}}
+		const shots = 64
+		if got, err := RunGPU(ctx, p, shots, 17); err == nil {
+			inst.GPU = got.Counts["00"] > 0 && got.Counts["11"] > 0 && got.Counts["00"]+got.Counts["11"] == shots
 		}
 	}
 	return inst
 }
 
-func gpuTarget(names string) bool {
-	low := strings.ToLower(names)
-	return strings.Contains(low, "gpu") || strings.Contains(low, "nvidia")
-}
-
 func nvidiaPresent() bool {
 	_, err := exec.LookPath("nvidia-smi")
 	return err == nil
-}
-
-func runGPU(py string) error {
-	script := "import cudaq\nnames=[getattr(t,'name',str(t)) for t in cudaq.get_targets()]\npick=''\nfor n in names:\n    if 'gpu' in n.lower() or n.lower().startswith('nvidia'):\n        pick=n\n        break\nif not pick:\n    raise SystemExit('no gpu target')\ncudaq.set_target(pick)\n@cudaq.kernel\ndef quell():\n    q=cudaq.qvector(1)\n    h(q[0])\n    mz(q[0])\nprint(cudaq.sample(quell, shots_count=4))\n"
-	cmd := exec.Command(py, "-c", script)
-	_, err := cmd.CombinedOutput()
-	return err
 }

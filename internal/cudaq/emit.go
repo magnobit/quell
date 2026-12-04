@@ -6,10 +6,14 @@
 package cudaq
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"github.com/magnobit/quell/internal/processio"
 	"os/exec"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/magnobit/quell/internal/ir"
 	"github.com/magnobit/quell/internal/parser"
@@ -103,9 +107,22 @@ func angle(op ir.Op) float64 {
 // Counts come from a two-column dump this adapter prints, not from scraping
 // a provider compiler listing.
 func Run(src string, shots int) (map[string]int, error) {
-	c, err := parser.Parse(src)
+	return RunContext(context.Background(), src, shots)
+}
+
+func RunContext(ctx context.Context, src string, shots int) (map[string]int, error) {
+	parent := ctx
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	c, err := parser.ParseContext(ctx, src)
 	if err != nil {
 		return nil, err
+	}
+	if c.NumQubits > 24 || shots > 100000 {
+		return nil, fmt.Errorf("cudaq CPU resource limits exceeded")
 	}
 	kernel, err := Emit(ir.Lower(c))
 	if err != nil {
@@ -122,8 +139,21 @@ func Run(src string, shots int) (map[string]int, error) {
 			return nil, fmt.Errorf("python is not installed")
 		}
 	}
-	cmd := exec.Command(py, "-c", script)
-	out, err := cmd.CombinedOutput()
+	cmd := exec.CommandContext(ctx, py, "-I", "-B", "-c", script)
+	cmd.WaitDelay = time.Second
+	out, stderr, err := processio.Capture(cmd, cancel)
+	if errors.Is(err, processio.ErrOutputLimit) {
+		return nil, err
+	}
+	if err != nil {
+		out = append(out, stderr...)
+	}
+	if parent.Err() != nil {
+		return nil, parent.Err()
+	}
+	if cause := ctx.Err(); cause != nil {
+		return nil, cause
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
 	}
