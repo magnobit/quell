@@ -3,8 +3,9 @@
 package engine
 
 import (
+	"context"
 	"fmt"
-	"os/exec"
+	"time"
 
 	"github.com/magnobit/quell/internal/cudaq"
 	"github.com/magnobit/quell/simulate"
@@ -57,53 +58,56 @@ func Capabilities() []Info {
 
 // CUDAQInstalled reports whether python can import cudaq.
 func CUDAQInstalled() bool {
-	py, err := exec.LookPath("python")
-	if err != nil {
-		py, err = exec.LookPath("python3")
-		if err != nil {
-			return false
-		}
-	}
-	cmd := exec.Command(py, "-c", "import cudaq")
-	return cmd.Run() == nil
+	return cudaqInstalled(context.Background())
+}
+
+func cudaqInstalled(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	_, err := pythonStdin(ctx, "import cudaq", nil)
+	return err == nil
 }
 
 // Run selects an engine. auto is the pure-Go statevector.
 // Unavailable engines return an error instead of pretending to be GPU.
 func Run(name, src string, shots int) (*Result, error) {
+	return RunContext(context.Background(), name, src, shots)
+}
+
+func RunContext(ctx context.Context, name, src string, shots int) (*Result, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if name == "" || name == Auto {
 		name = LocalStatevector
 	}
 	switch name {
 	case LocalStatevector:
-		res, err := simulate.Run(src, shots)
+		res, err := simulate.RunContext(ctx, src, shots)
 		if err != nil {
 			return nil, err
 		}
 		return &Result{Engine: LocalStatevector, Counts: res.Counts}, nil
 	case Stabilizer:
-		counts, err := RunStabilizer(src, shots, 1)
+		counts, err := runStabilizerContext(ctx, src, shots, 1)
 		if err != nil {
 			return nil, err
 		}
 		return &Result{Engine: Stabilizer, Counts: counts}, nil
 	case CUDAQ:
-		if !CUDAQInstalled() {
-			return nil, fmt.Errorf("engine cudaq is unavailable: CUDA-Q is not installed; local-statevector was not substituted")
-		}
-		counts, err := cudaq.Run(src, shots)
+		counts, err := cudaq.RunContext(ctx, src, shots)
 		if err != nil {
 			return nil, fmt.Errorf("engine cudaq: %w", err)
 		}
 		return &Result{Engine: CUDAQ, Counts: counts}, nil
 	case TensorNetwork:
-		counts, err := runTensor(src, shots)
+		counts, err := runTensor(ctx, src, shots)
 		if err != nil {
 			return nil, err
 		}
 		return &Result{Engine: TensorNetwork, Counts: counts}, nil
 	case DensityMatrix:
-		counts, err := runDensity(src, shots)
+		counts, err := runDensity(ctx, src, shots)
 		if err != nil {
 			return nil, err
 		}
