@@ -3,6 +3,7 @@
 package engine
 
 import (
+	"context"
 	"fmt"
 	"math/rand"
 
@@ -70,25 +71,16 @@ func (t *Tableau) Z(a int) { t.S(a); t.S(a) }
 func (t *Tableau) Y(a int) { t.Z(a); t.X(a) }
 
 func (t *Tableau) rowsum(h, i int) {
-	var g int
+	// P(x,z) = i^(x.z) X^x Z^z. Include the local Y phases as
+	// well as Z_i crossing X_h; X/Z cross counts alone are insufficient.
+	phase := 2*int(t.r[h]) + 2*int(t.r[i])
 	for j := 0; j < t.n; j++ {
-		if t.x[i][j] == 1 && t.z[h][j] == 1 {
-			g++
-		}
-		if t.x[h][j] == 1 && t.z[i][j] == 1 {
-			g--
-		}
+		xi, zi, xh, zh := int(t.x[i][j]), int(t.z[i][j]), int(t.x[h][j]), int(t.z[h][j])
+		phase += xi*zi + xh*zh + 2*zi*xh - (xi^xh)*(zi^zh)
 		t.x[h][j] ^= t.x[i][j]
 		t.z[h][j] ^= t.z[i][j]
 	}
-	switch ((g % 4) + 4) % 4 {
-	case 0:
-		t.r[h] ^= t.r[i]
-	case 2:
-		t.r[h] ^= t.r[i] ^ 1
-	default:
-		t.r[h] ^= t.r[i]
-	}
+	t.r[h] = byte(((phase%4 + 4) % 4) / 2)
 }
 
 // MeasureZ returns a computational-basis bit for qubit a and updates the tableau.
@@ -114,7 +106,7 @@ func (t *Tableau) MeasureZ(a int, rng *rand.Rand) int {
 		return int(t.r[2*t.n])
 	}
 	for i := 0; i < 2*t.n; i++ {
-		if i != p && t.x[i][a] == 1 {
+		if i != p && i != p-t.n && t.x[i][a] == 1 {
 			t.rowsum(i, p)
 		}
 	}
@@ -145,14 +137,38 @@ func cliffordKind(k ir.OpKind) bool {
 
 // RunStabilizer samples a Clifford circuit. Non-Clifford programs return an error.
 func RunStabilizer(src string, shots int, seed int64) (map[string]int, error) {
-	c, err := parser.Parse(src)
+	return runStabilizerContext(context.Background(), src, shots, seed)
+}
+
+func runStabilizerContext(ctx context.Context, src string, shots int, seed int64) (map[string]int, error) {
+	c, err := parser.ParseContext(ctx, src)
 	if err != nil {
 		return nil, err
 	}
 	p := ir.Lower(c)
+	return RunStabilizerProgramContext(ctx, p, shots, seed)
+}
+
+// RunStabilizerProgramContext executes already checked/bound compiler IR, so
+// portable lowering and optimization are not discarded by reparsing source.
+func RunStabilizerProgramContext(ctx context.Context, p *ir.Program, shots int, seed int64) (map[string]int, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if p == nil || ir.NeedsBind(p) || len(p.Ops) > 10000 || shots > 100000 {
+		return nil, fmt.Errorf("invalid or oversized stabilizer program")
+	}
+	if p.NoiseDepolarizing+p.NoiseAmplitudeDamping+p.NoisePhaseDamping+p.NoiseBitFlip+p.NoiseReadout != 0 {
+		return nil, fmt.Errorf("stabilizer portable adapter does not model noise")
+	}
 	for _, op := range p.Ops {
 		if !cliffordKind(op.Kind) || len(op.Then) > 0 || len(op.Else) > 0 {
 			return nil, fmt.Errorf("engine stabilizer is partial: %s is outside the Clifford subset", op.Kind)
+		}
+		for _, q := range op.Qubits {
+			if q < 0 || q >= p.NumQubits {
+				return nil, fmt.Errorf("invalid stabilizer operand")
+			}
 		}
 	}
 	if shots <= 0 {
@@ -168,9 +184,15 @@ func RunStabilizer(src string, shots int, seed int64) (map[string]int, error) {
 	rng := rand.New(rand.NewSource(seed))
 	counts := map[string]int{}
 	for s := 0; s < shots; s++ {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		tab := NewTableau(n)
 		var bits []byte
 		for _, op := range p.Ops {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
 			if err := applyClifford(tab, op, rng, &bits); err != nil {
 				return nil, err
 			}
@@ -182,6 +204,9 @@ func RunStabilizer(src string, shots int, seed int64) (map[string]int, error) {
 			}
 		}
 		counts[string(bits)]++
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	return counts, nil
 }

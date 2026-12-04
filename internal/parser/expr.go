@@ -61,13 +61,14 @@ type HostDecl struct {
 }
 
 type LiteralExpr struct {
-	Type   string
-	Int    int64
-	Float  float64
-	Bool   bool
-	Str    string
-	Col    int
-	EndCol int
+	location expressionLocation
+	Type     string
+	Int      int64
+	Float    float64
+	Bool     bool
+	Str      string
+	Col      int
+	EndCol   int
 }
 
 func (e *LiteralExpr) Span() (int, int) { return e.Col, e.EndCol }
@@ -92,19 +93,22 @@ func (e *LiteralExpr) Format(int) string {
 }
 
 type IdentExpr struct {
-	Name   string
-	Col    int
-	EndCol int
+	location             expressionLocation
+	NameLine, NameColumn int
+	Name                 string
+	Col                  int
+	EndCol               int
 }
 
 func (e *IdentExpr) Span() (int, int)  { return e.Col, e.EndCol }
 func (e *IdentExpr) Format(int) string { return e.Name }
 
 type UnaryExpr struct {
-	Op     string
-	X      Expr
-	Col    int
-	EndCol int
+	location expressionLocation
+	Op       string
+	X        Expr
+	Col      int
+	EndCol   int
 }
 
 func (e *UnaryExpr) Span() (int, int) { return e.Col, e.EndCol }
@@ -117,11 +121,12 @@ func (e *UnaryExpr) Format(parent int) string {
 }
 
 type BinaryExpr struct {
-	Op     string
-	L, R   Expr
-	Prec   int
-	Col    int
-	EndCol int
+	location expressionLocation
+	Op       string
+	L, R     Expr
+	Prec     int
+	Col      int
+	EndCol   int
 }
 
 func (e *BinaryExpr) Span() (int, int) { return e.Col, e.EndCol }
@@ -134,10 +139,11 @@ func (e *BinaryExpr) Format(parent int) string {
 }
 
 type ConvertExpr struct {
-	To     string
-	X      Expr
-	Col    int
-	EndCol int
+	location expressionLocation
+	To       string
+	X        Expr
+	Col      int
+	EndCol   int
 }
 
 func (e *ConvertExpr) Span() (int, int) { return e.Col, e.EndCol }
@@ -147,10 +153,12 @@ func (e *ConvertExpr) Format(int) string {
 
 // CallExpr is a host function call. Conversions such as int(...) stay ConvertExpr.
 type CallExpr struct {
-	Name   string
-	Args   []Expr
-	Col    int
-	EndCol int
+	location             expressionLocation
+	NameLine, NameColumn int
+	Name                 string
+	Args                 []Expr
+	Col                  int
+	EndCol               int
 }
 
 func (e *CallExpr) Span() (int, int) { return e.Col, e.EndCol }
@@ -321,7 +329,7 @@ func parseAssignLine(line string, lineNum int) (HostDecl, bool, error) {
 		if endBr < 0 {
 			return HostDecl{}, true, hostSyntax(lineNum, i+1, j+2, "missing ] in index assignment")
 		}
-		ix, err := ParseExpr(strings.TrimSpace(idxSrc[:endBr]), lineNum, j+2)
+		ix, err := ParseExpr(idxSrc[:endBr], lineNum, j+2)
 		if err != nil {
 			return HostDecl{}, true, err
 		}
@@ -376,24 +384,55 @@ func isIdentCont(r byte) bool {
 // ParseExpr parses one host expression. line and col are the 1-based
 // location of s[0] in the original source line.
 func ParseExpr(s string, line, col int) (Expr, error) {
-	p := &exprParser{s: s, line: line, base: col}
+	return parseLocatedExpr(s, line, col, nil)
+}
+
+func parseLocatedExpr(s string, line, col int, positions []sourcePoint) (Expr, error) {
+	p := &exprParser{s: s, line: line, base: col, positions: positions}
 	e, err := p.parseOr()
 	if err != nil {
-		return nil, err
+		return nil, p.locatedError(err)
 	}
 	p.skip()
 	if p.i < len(p.s) {
-		return nil, hostSyntax(line, p.col(), p.col()+1, fmt.Sprintf("unexpected %q in expression", p.s[p.i:]))
+		return nil, p.locatedError(hostSyntax(line, p.col(), p.col()+1, fmt.Sprintf("unexpected %q in expression", p.s[p.i:])))
 	}
+	p.recordLocations(e)
 	return e, nil
 }
 
+type sourcePoint struct{ line, column int }
+
 type exprParser struct {
-	s     string
-	i     int
-	line  int
-	base  int
-	depth int
+	positions []sourcePoint
+	s         string
+	i         int
+	line      int
+	base      int
+	depth     int
+}
+
+func (p *exprParser) source(column int) sourcePoint {
+	index := column - p.base
+	if index >= 0 && index < len(p.positions) {
+		return p.positions[index]
+	}
+	return sourcePoint{p.line, column}
+}
+
+func (p *exprParser) locatedError(err error) error {
+	if len(p.positions) == 0 {
+		return err
+	}
+	d, ok := qerr.AsDiagnostic(err)
+	if !ok {
+		return err
+	}
+	start := p.source(d.Column)
+	end := p.source(max(d.Column, d.EndColumn-1))
+	d.Line, d.Column = start.line, start.column
+	d.EndLine, d.EndColumn = end.line, end.column+1
+	return qerr.New(qerr.KindParse, d)
 }
 
 func (p *exprParser) col() int {
@@ -652,7 +691,8 @@ func (p *exprParser) parsePrimary() (Expr, error) {
 			if err != nil {
 				return nil, err
 			}
-			return &CallExpr{Name: name, Args: args, Col: start, EndCol: p.col()}, nil
+			position := p.source(start)
+			return &CallExpr{Name: name, NameLine: position.line, NameColumn: position.column, Args: args, Col: start, EndCol: p.col()}, nil
 		}
 		switch name {
 		case "true":
@@ -660,7 +700,8 @@ func (p *exprParser) parsePrimary() (Expr, error) {
 		case "false":
 			return &LiteralExpr{Type: TypeBool, Bool: false, Col: start, EndCol: start + n}, nil
 		}
-		return &IdentExpr{Name: name, Col: start, EndCol: start + n}, nil
+		position := p.source(start)
+		return &IdentExpr{Name: name, NameLine: position.line, NameColumn: position.column, Col: start, EndCol: start + n}, nil
 	}
 	return nil, hostSyntax(p.line, p.col(), p.col()+1, fmt.Sprintf("unexpected character %q in expression", p.s[p.i:p.i+1]))
 }

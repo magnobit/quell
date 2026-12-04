@@ -171,14 +171,20 @@ result.`,
 
 func newGradientCmd() *cobra.Command {
 	var paramFlags, wrt []string
-	var observable string
+	var observable, method string
+	var seed int64
 	var asJSON bool
 	cmd := &cobra.Command{
 		Use:   "gradient <file.quell>",
-		Short: "Gradient of an observable expectation with respect to PARAMs (central difference)",
-		Long: `Computes d<O>/d(param) at the given point with a central finite
-difference on the exact local expectation. It is not the parameter-shift rule.
-Every PARAM must be bound with --param; --wrt limits which derivatives print.`,
+		Short: "Gradient of an observable expectation with respect to PARAMs",
+		Long: `Computes d<O>/d(param) on the exact local statevector.
+--method finite-difference is the central difference.
+--method parameter-shift supports repeated RX/RY/RZ and CRX/CRY/CRZ occurrences.
+--method adjoint uses exact per-occurrence generator derivatives.
+--method reverse-adjoint uses a shared reverse sweep for that rotation set.
+--method spsa is a seeded stochastic estimate.
+--method auto uses parameter-shift when every requested parameter is eligible, and finite difference otherwise.
+The printed method is the rule that ran.`,
 		Example: "  quell gradient ansatz.quell --param theta=0.7\n  quell gradient qaoa.quell --observable cost --param gamma=0.3 --param beta=0.2 --wrt gamma",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -194,19 +200,24 @@ Every PARAM must be bound with --param; --wrt limits which derivatives print.`,
 			if err != nil {
 				return err
 			}
-			g, err := m.Gradient(name, params, wrt)
+			diff, err := m.DifferentiateContext(cmd.Context(), method, name, params, wrt, seed)
 			if err != nil {
 				return err
 			}
 			if asJSON {
 				return printJSON(map[string]any{
-					"observable": name, "gradient": g, "params": params,
-					"backend": analysis.Backend, "strategy": "central-difference",
+					"observable": name, "gradient": diff.Gradient, "params": params,
+					"backend": analysis.Backend, "method": diff.Method,
+					"evaluations": diff.Evaluations, "seed": diff.Seed,
+					"seed_generated": diff.SeedGenerated, "note": diff.Note, "duration_ns": diff.DurationNS,
 				})
 			}
-			fmt.Printf("Observable: %s\nStrategy  : central difference on exact statevector expectation\n", name)
-			for _, k := range sortedKeys(g) {
-				fmt.Printf("d/d%s = %+.8f\n", k, g[k])
+			fmt.Printf("Observable: %s\nMethod    : %s\nBackend   : %s\n", name, diff.Method, analysis.Backend)
+			if diff.Note != "" {
+				fmt.Printf("Note      : %s\n", diff.Note)
+			}
+			for _, k := range sortedKeys(diff.Gradient) {
+				fmt.Printf("d/d%s = %+.8f\n", k, diff.Gradient[k])
 			}
 			return nil
 		},
@@ -215,13 +226,15 @@ Every PARAM must be bound with --param; --wrt limits which derivatives print.`,
 	cmd.Flags().StringSliceVar(&wrt, "wrt", nil, "parameters to differentiate (default: all)")
 	cmd.Flags().StringVar(&observable, "observable", "", "observable name (default: the only one declared)")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print machine-readable JSON")
+	cmd.Flags().StringVar(&method, "method", "finite-difference", "finite-difference, parameter-shift, adjoint, reverse-adjoint, spsa, or auto")
+	cmd.Flags().Int64Var(&seed, "seed", 0, "seed for spsa; 0 chooses one and records it")
 	return cmd
 }
 
 func newVQECmd() *cobra.Command {
 	var paramFlags []string
 	var observable string
-	var maxIter int
+	var maxIter, maxEvaluations int
 	var asJSON bool
 	cmd := &cobra.Command{
 		Use:   "vqe <file.quell>",
@@ -245,7 +258,7 @@ optimisation, not a provider run. It may reach a local minimum.`,
 			if err != nil {
 				return err
 			}
-			res, err := m.Minimize(name, start, analysis.MinOptions{MaxIter: maxIter})
+			res, err := m.MinimizeContext(cmd.Context(), name, start, analysis.MinOptions{MaxIter: maxIter, MaxEvaluations: maxEvaluations})
 			if err != nil {
 				return err
 			}
@@ -265,6 +278,7 @@ optimisation, not a provider run. It may reach a local minimum.`,
 	}
 	cmd.Flags().StringArrayVar(&paramFlags, "param", nil, "starting value: --param theta=0.5 (repeatable)")
 	cmd.Flags().StringVar(&observable, "observable", "", "observable name (default: the only one declared)")
+	cmd.Flags().IntVar(&maxEvaluations, "max-evaluations", 0, "objective evaluation limit (0 uses iteration limit only)")
 	cmd.Flags().IntVar(&maxIter, "max-iter", 400, "Nelder-Mead iteration cap")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print machine-readable JSON")
 	return cmd

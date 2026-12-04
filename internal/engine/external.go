@@ -4,13 +4,16 @@ package engine
 
 import (
 	"bytes"
-	"encoding/json"
+	"context"
 	"fmt"
 	"os/exec"
 	"sync"
+	"time"
 
+	"github.com/magnobit/quell/internal/check"
 	"github.com/magnobit/quell/internal/ir"
 	"github.com/magnobit/quell/internal/parser"
+	"github.com/magnobit/quell/internal/processio"
 )
 
 const (
@@ -50,15 +53,9 @@ print('ok' if abs(float(dm.probabilities()[0]) - 0.5) < 1e-6 else 'bad')
 }
 
 func python(script string) ([]byte, error) {
-	py, err := exec.LookPath("python")
-	if err != nil {
-		py, err = exec.LookPath("python3")
-		if err != nil {
-			return nil, err
-		}
-	}
-	cmd := exec.Command(py, "-c", script)
-	return cmd.CombinedOutput()
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	return pythonStdin(ctx, script, nil)
 }
 
 type gateJSON struct {
@@ -66,114 +63,48 @@ type gateJSON struct {
 	Qubits []int  `json:"qubits"`
 }
 
-func runTensor(src string, shots int) (map[string]int, error) {
-	info, _ := externalStatus()
-	if info.Status != StatusAvailable {
-		return nil, fmt.Errorf("engine tensor-network is unavailable: %s", info.Detail)
-	}
-	gates, n, err := cliffordish(src)
+func runTensor(ctx context.Context, src string, shots int) (map[string]int, error) {
+	return runLegacyCPU(ctx, TensorNetwork, src, shots)
+}
+func runDensity(ctx context.Context, src string, shots int) (map[string]int, error) {
+	return runLegacyCPU(ctx, DensityMatrix, src, shots)
+}
+func runLegacyCPU(ctx context.Context, name, src string, shots int) (map[string]int, error) {
+	circuit, err := parser.ParseContext(ctx, src)
 	if err != nil {
 		return nil, err
 	}
-	if n > tensorMaxQubits {
-		return nil, fmt.Errorf("engine tensor-network supports at most %d qubits", tensorMaxQubits)
+	if err := check.Fail(circuit); err != nil {
+		return nil, err
 	}
-	payload, _ := json.Marshal(struct {
-		N     int        `json:"n"`
-		Shots int        `json:"shots"`
-		Gates []gateJSON `json:"gates"`
-	}{n, shots, gates})
-	script := `import json,sys
-import numpy as np
-import quimb.tensor as qtn
-req=json.load(sys.stdin)
-c=qtn.Circuit(req["n"])
-for g in req["gates"]:
-    if g["kind"]=="CNOT":
-        c.apply_gate("CNOT", g["qubits"][0], g["qubits"][1])
-    else:
-        c.apply_gate(g["kind"], g["qubits"][0])
-sv=np.asarray(c.to_dense()).reshape(-1)
-p=np.abs(sv)**2
-p=p/np.sum(p)
-counts={}
-for _ in range(req["shots"]):
-    i=int(np.random.choice(len(p), p=p))
-    bits=format(i, "0"+str(req["n"])+"b")
-    counts[bits]=counts.get(bits,0)+1
-print(json.dumps(counts))
-`
-	out, err := pythonStdin(script, payload)
-	if err != nil {
-		return nil, fmt.Errorf("engine tensor-network: %w: %s", err, out)
+	p := ir.Lower(circuit)
+	if ir.NeedsBind(p) {
+		return nil, fmt.Errorf("engine %s requires bound parameters; use portable run --parameters", name)
 	}
-	var counts map[string]int
-	if err := json.Unmarshal(lastJSON(out), &counts); err != nil {
-		return nil, fmt.Errorf("engine tensor-network: %w: %s", err, out)
+	contract, _ := Describe(name)
+	if p.NumQubits < 1 || p.NumQubits > contract.MaxQubits || shots < 1 || shots > contract.MaxShots {
+		return nil, fmt.Errorf("engine %s resource limits exceeded", name)
 	}
-	return counts, nil
-}
-
-func runDensity(src string, shots int) (map[string]int, error) {
-	_, info := externalStatus()
-	if info.Status != StatusAvailable {
-		return nil, fmt.Errorf("engine density-matrix is unavailable: %s", info.Detail)
+	// The same compatibility check is applied to every operation before Python.
+	for i, op := range p.Ops {
+		if op.Kind == ir.OpMEASURE && (i != len(p.Ops)-1 || len(op.Qubits) > 0 || len(op.MeasTargets) > 0) {
+			return nil, fmt.Errorf("legacy engine entry requires terminal full-register readout; use portable run for dynamic requests")
+		}
 	}
-	gates, n, err := cliffordish(src)
+	if name == TensorNetwork && (p.NoiseDepolarizing != 0 || p.NoiseAmplitudeDamping != 0 || p.NoisePhaseDamping != 0 || p.NoiseBitFlip != 0 || p.NoiseReadout != 0) {
+		return nil, fmt.Errorf("quimb adapter does not support noise channels")
+	}
+	child, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	result, err := runCPUProgram(child, name, src, p, shots, 1, nil)
 	if err != nil {
 		return nil, err
 	}
-	if n > densityMaxQubits {
-		return nil, fmt.Errorf("engine density-matrix supports at most %d qubits", densityMaxQubits)
-	}
-	payload, _ := json.Marshal(struct {
-		N     int        `json:"n"`
-		Shots int        `json:"shots"`
-		Gates []gateJSON `json:"gates"`
-	}{n, shots, gates})
-	script := `import json,sys
-from qiskit import QuantumCircuit
-from qiskit.quantum_info import DensityMatrix
-req=json.load(sys.stdin)
-qc=QuantumCircuit(req["n"])
-for g in req["gates"]:
-    k=g["kind"]
-    q=g["qubits"]
-    if k=="H": qc.h(q[0])
-    elif k=="X": qc.x(q[0])
-    elif k=="Y": qc.y(q[0])
-    elif k=="Z": qc.z(q[0])
-    elif k=="CNOT": qc.cx(q[0], q[1])
-    else:
-        raise SystemExit("unsupported "+k)
-dm=DensityMatrix.from_instruction(qc)
-probs=[float(x) for x in dm.probabilities()]
-shots=req["shots"]
-counts={}
-acc=0.0
-for i,p in enumerate(probs):
-    c=int(round(p*shots))
-    acc += c
-    if c:
-        counts[format(i, "0"+str(req["n"])+"b")]=c
-# rounding can miss a shot; put the remainder on the largest bin
-if shots>0 and acc!=shots:
-    pass
-print(json.dumps(counts))
-`
-	out, err := pythonStdin(script, payload)
-	if err != nil {
-		return nil, fmt.Errorf("engine density-matrix: %w: %s", err, out)
-	}
-	var counts map[string]int
-	if err := json.Unmarshal(lastJSON(out), &counts); err != nil {
-		return nil, fmt.Errorf("engine density-matrix: %w: %s", err, out)
-	}
-	return counts, nil
+	return result.Counts, nil
 }
 
-func cliffordish(src string) ([]gateJSON, int, error) {
-	c, err := parser.Parse(src)
+func cliffordish(ctx context.Context, src string) ([]gateJSON, int, error) {
+	c, err := parser.ParseContext(ctx, src)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -197,7 +128,7 @@ func cliffordish(src string) ([]gateJSON, int, error) {
 	return gates, n, nil
 }
 
-func pythonStdin(script string, payload []byte) ([]byte, error) {
+func pythonStdin(ctx context.Context, script string, payload []byte) ([]byte, error) {
 	py, err := exec.LookPath("python")
 	if err != nil {
 		py, err = exec.LookPath("python3")
@@ -205,9 +136,19 @@ func pythonStdin(script string, payload []byte) ([]byte, error) {
 			return nil, err
 		}
 	}
-	cmd := exec.Command(py, "-c", script)
+	child, cancel := context.WithCancel(ctx)
+	defer cancel()
+	cmd := exec.CommandContext(child, py, "-I", "-B", "-c", script)
+	cmd.WaitDelay = time.Second
 	cmd.Stdin = bytes.NewReader(payload)
-	return cmd.CombinedOutput()
+	out, stderr, err := processio.Capture(cmd, cancel)
+	if cause := ctx.Err(); cause != nil {
+		return nil, cause
+	}
+	if err != nil {
+		out = append(out, stderr...)
+	}
+	return out, err
 }
 
 func lastJSON(out []byte) []byte {

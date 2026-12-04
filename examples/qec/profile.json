@@ -1,0 +1,105 @@
+{
+  "action": "profile",
+  "config": {
+    "code": "repetition",
+    "parameter": 3,
+    "decoder": "repetition-reference-v1",
+    "rounds": 3,
+    "shots": 1,
+    "seed": 42,
+    "noise": {
+      "x": 0.005,
+      "measurement": 0.0025
+    }
+  },
+  "resources": {
+    "schema": "quell-ft-resource-request-v1",
+    "logical_qubits": 2,
+    "scheduling": "wire-order-list-v1",
+    "target_failure": 0.001,
+    "code_family": "rotated-surface",
+    "distance": 3,
+    "operations": [
+      {
+        "id": "h0",
+        "kind": "H",
+        "qubits": [
+          0
+        ]
+      },
+      {
+        "id": "h1",
+        "kind": "H",
+        "qubits": [
+          1
+        ]
+      },
+      {
+        "id": "t0",
+        "kind": "T",
+        "qubits": [
+          0
+        ]
+      },
+      {
+        "id": "t1",
+        "kind": "T",
+        "qubits": [
+          1
+        ]
+      },
+      {
+        "id": "cx",
+        "kind": "CX",
+        "qubits": [
+          0,
+          1
+        ]
+      },
+      {
+        "id": "m",
+        "kind": "MEASURE",
+        "qubits": [
+          0
+        ]
+      },
+      {
+        "id": "r",
+        "kind": "RESET",
+        "qubits": [
+          0
+        ]
+      }
+    ],
+    "architecture": {
+      "model": "operational-patches-v1",
+      "routing_patches": 1,
+      "storage_patches": 1,
+      "extra_physical_qubits": 0,
+      "cycle_ns": 1000,
+      "gate_steps": {
+        "H": 1,
+        "T": 1,
+        "CX": 2,
+        "MEASURE": 1,
+        "RESET": 1
+      },
+      "source": "Hypothetical hand fixture; not a validated hardware architecture"
+    },
+    "error_model": {
+      "model": "assumed-per-patch-cycle-v1",
+      "per_patch_cycle": 1e-06,
+      "source": "Illustrative uncalibrated assumption"
+    },
+    "factory": {
+      "protocol": "15-to-1-leading-order-v1",
+      "count": 1,
+      "patches_each": 2,
+      "cadence_cycles": 5,
+      "startup_cycles": 2,
+      "input_error": 0.001,
+      "output_error_bound": 1e-06,
+      "source": "Hypothetical factory accepted-output cadence and footprint; not a simulated factory"
+    }
+  }
+}

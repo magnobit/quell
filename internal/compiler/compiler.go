@@ -1198,7 +1198,7 @@ func opToBraket(op ir.Op) (string, error) {
 	case ir.OpBARRIER:
 		return "# barrier (Braket uses circuit slices; no explicit barrier instruction)", nil
 	case ir.OpRESET:
-		return "# reset (Braket does not support mid-circuit reset — initialize qubits before the circuit)", nil
+		return "", fmt.Errorf("Braket target does not support RESET; reset cannot be omitted or treated as unitary")
 	case ir.OpPAR:
 		var parts []string
 		for _, b := range op.Then {

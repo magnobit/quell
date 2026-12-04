@@ -349,7 +349,7 @@ func TestRename_Macro(t *testing.T) {
 	})
 	result, _ := resp["result"].(map[string]any)
 	if result == nil {
-		t.Fatal("expected a workspace edit, got nil")
+		t.Fatalf("expected a workspace edit, got %v", resp)
 	}
 	changes, _ := result["changes"].(map[string]any)
 	edits, _ := changes["file:///t.quell"].([]any)
@@ -495,7 +495,7 @@ func TestRename_NamedQubit(t *testing.T) {
 	})
 	result, _ := resp["result"].(map[string]any)
 	if result == nil {
-		t.Fatal("expected a workspace edit, got nil")
+		t.Fatalf("expected a workspace edit, got %v", resp)
 	}
 	changes, _ := result["changes"].(map[string]any)
 	edits, _ := changes["file:///t.quell"].([]any)
@@ -629,5 +629,25 @@ func TestStmtBranchLocalBinding(t *testing.T) {
 	}
 	if thenUse.blockEnd == 0 || (elseUse.blockLine <= thenUse.blockEnd && elseUse.blockLine >= thenUse.blockLine) {
 		t.Fatalf("ranges overlap: then %+v else %+v", thenUse, elseUse)
+	}
+}
+
+func TestDocumentSymbols(t *testing.T) {
+	c := startServer(t)
+	uri := "file:///symbols.quell"
+	c.openDoc(uri, "gate pair a b {\n  H a\n  CNOT a b\n}\nqubit left, right\npair left right\nMEASURE\n")
+	response := c.send(map[string]any{
+		"jsonrpc": "2.0", "id": 1, "method": "textDocument/documentSymbol",
+		"params": map[string]any{"textDocument": map[string]any{"uri": uri}},
+	})
+	symbols, _ := response["result"].([]any)
+	want := []string{"pair", "left", "right"}
+	if len(symbols) != len(want) {
+		t.Fatalf("unexpected document symbols: %v", response)
+	}
+	for i, symbol := range symbols {
+		if got := symbol.(map[string]any)["name"]; got != want[i] {
+			t.Fatalf("symbol %d = %v, want %s", i, got, want[i])
+		}
 	}
 }

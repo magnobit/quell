@@ -18,37 +18,50 @@ package lsp
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"regexp"
+	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"unicode/utf16"
 
-	"github.com/magnobit/quell/compile"
 	"github.com/magnobit/quell/format"
 	"github.com/magnobit/quell/internal/check"
 	"github.com/magnobit/quell/internal/parser"
 	"github.com/magnobit/quell/qerr"
 )
 
+// ProtocolVersion identifies the supported extension-to-server contract.
+const ProtocolVersion = "0.2.0"
+
 // Run starts the LSP server, reading requests from r and writing
 // responses/notifications to w. It blocks until r is closed (e.g. the
 // client sent "exit", or its stdio pipe closed).
 func Run(r io.Reader, w io.Writer) error {
 	s := &server{
-		docs: map[string]string{},
-		out:  w,
-		mu:   &sync.Mutex{},
+		docs:     map[string]string{},
+		versions: map[string]*int{},
+		out:      w,
+		mu:       &sync.Mutex{},
 	}
 	return s.loop(r)
 }
 
 type server struct {
-	docs map[string]string // URI -> current content
-	out  io.Writer
-	mu   *sync.Mutex // serializes writes to out
+	versions       map[string]*int
+	versionedEdits bool
+	beforeResponse func()
+	roots          []string
+	docs           map[string]string // URI -> current content
+	out            io.Writer
+	mu             *sync.Mutex // serializes writes to out
 }
 
 // ─── JSON-RPC 2.0 / LSP framing ──────────────────────────────────────────
@@ -68,6 +81,55 @@ type rpcError struct {
 }
 
 func (s *server) loop(r io.Reader) error {
+	var jobs sync.Mutex
+	var workers sync.WaitGroup
+	pending := map[string]context.CancelFunc{}
+	cancelJobs := func() {
+		jobs.Lock()
+		for _, cancel := range pending {
+			cancel()
+		}
+		jobs.Unlock()
+		workers.Wait()
+	}
+	defer cancelJobs()
+	startSemantic := func(id json.RawMessage, uri string, pos position, newName *string, includeDeclaration, definition bool) {
+		key := string(id)
+		jobs.Lock()
+		if len(pending) >= 2 || pending[key] != nil {
+			jobs.Unlock()
+			s.respondError(id, -32000, "symbol index is busy; retry the request")
+			return
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		pending[key] = cancel
+		jobs.Unlock()
+		snapshot := &server{versionedEdits: s.versionedEdits, versions: make(map[string]*int, len(s.versions)), docs: make(map[string]string, len(s.docs)), roots: append([]string(nil), s.roots...), out: s.out, mu: s.mu}
+		for uri, text := range s.docs {
+			snapshot.docs[uri] = text
+			snapshot.versions[uri] = s.versions[uri]
+		}
+		var released sync.Once
+		release := func() { released.Do(func() { jobs.Lock(); delete(pending, key); jobs.Unlock() }) }
+		snapshot.beforeResponse = release
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			defer cancel()
+			defer release()
+			if !snapshot.semanticMacro(ctx, id, uri, pos, newName, includeDeclaration, definition) {
+				if ctx.Err() != nil {
+					snapshot.respondError(id, -32800, "request canceled")
+					return
+				}
+				if definition {
+					snapshot.definition(id, uri, pos)
+				} else {
+					snapshot.rename(id, uri, pos, *newName)
+				}
+			}
+		}()
+	}
 	br := bufio.NewReader(r)
 	for {
 		msg, err := readMessage(br)
@@ -80,22 +142,59 @@ func (s *server) loop(r io.Reader) error {
 
 		switch msg.Method {
 		case "initialize":
+			var p struct {
+				RootURI               string
+				InitializationOptions struct{ IncrementalSync bool }
+				Capabilities          struct {
+					Workspace struct {
+						WorkspaceEdit struct{ DocumentChanges bool }
+					}
+				}
+				WorkspaceFolders []struct{ URI string }
+			}
+			json.Unmarshal(msg.Params, &p)
+			s.versionedEdits = p.Capabilities.Workspace.WorkspaceEdit.DocumentChanges
+			for _, folder := range p.WorkspaceFolders {
+				if path, err := uriToPath(folder.URI); err == nil {
+					s.roots = append(s.roots, path)
+				}
+			}
+			if len(s.roots) == 0 && p.RootURI != "" {
+				if path, err := uriToPath(p.RootURI); err == nil {
+					s.roots = append(s.roots, path)
+				}
+			}
+			syncKind := 1
+			if p.InitializationOptions.IncrementalSync {
+				syncKind = 2
+			}
 			s.respond(msg.ID, map[string]any{
 				"capabilities": map[string]any{
-					"textDocumentSync":           1, // full document sync
+					"textDocumentSync":           syncKind,
 					"documentFormattingProvider": true,
 					"hoverProvider":              true,
 					"definitionProvider":         true,
+					"documentSymbolProvider":     true,
+					"referencesProvider":         true,
 					"renameProvider":             true,
 					"completionProvider":         map[string]any{"triggerCharacters": []string{}},
 					"signatureHelpProvider":      map[string]any{"triggerCharacters": []string{"(", ","}},
 					"foldingRangeProvider":       true,
 				},
-				"serverInfo": map[string]any{"name": "quell-lsp", "version": "0.2.0"},
+				"serverInfo": map[string]any{"name": "quell-lsp", "version": ProtocolVersion},
 			})
+		case "$/cancelRequest":
+			var p struct{ ID json.RawMessage }
+			json.Unmarshal(msg.Params, &p)
+			jobs.Lock()
+			if cancel := pending[string(p.ID)]; cancel != nil {
+				cancel()
+			}
+			jobs.Unlock()
 		case "initialized":
 			// no-op notification
 		case "shutdown":
+			cancelJobs()
 			s.respond(msg.ID, nil)
 		case "exit":
 			return nil
@@ -103,22 +202,42 @@ func (s *server) loop(r io.Reader) error {
 			var p didOpenParams
 			json.Unmarshal(msg.Params, &p)
 			s.docs[p.TextDocument.URI] = p.TextDocument.Text
+			s.versions[p.TextDocument.URI] = p.TextDocument.Version
 			s.publishDiagnostics(p.TextDocument.URI, p.TextDocument.Text)
+			s.refreshDependents(p.TextDocument.URI)
 		case "textDocument/didChange":
 			var p didChangeParams
 			json.Unmarshal(msg.Params, &p)
 			if len(p.ContentChanges) > 0 {
-				text := p.ContentChanges[len(p.ContentChanges)-1].Text
+				text, ok := s.docs[p.TextDocument.URI]
+				if !ok {
+					break
+				}
+				for _, change := range p.ContentChanges {
+					text, ok = applyDocumentChange(text, change.Range, change.Text)
+					if !ok {
+						break
+					}
+				}
+				if !ok {
+					break
+				}
 				s.docs[p.TextDocument.URI] = text
+				s.versions[p.TextDocument.URI] = p.TextDocument.Version
 				s.publishDiagnostics(p.TextDocument.URI, text)
+				s.refreshDependents(p.TextDocument.URI)
 			}
 		case "textDocument/didClose":
 			var p didCloseParams
 			json.Unmarshal(msg.Params, &p)
 			delete(s.docs, p.TextDocument.URI)
+			delete(s.versions, p.TextDocument.URI)
 			s.notify("textDocument/publishDiagnostics", map[string]any{
 				"uri": p.TextDocument.URI, "diagnostics": []diagnostic{},
 			})
+			s.refreshDependents(p.TextDocument.URI)
+		case "workspace/didChangeWatchedFiles":
+			s.refreshDependents("")
 		case "textDocument/formatting":
 			var p formattingParams
 			json.Unmarshal(msg.Params, &p)
@@ -147,11 +266,22 @@ func (s *server) loop(r io.Reader) error {
 		case "textDocument/definition":
 			var p textDocumentPositionParams
 			json.Unmarshal(msg.Params, &p)
-			s.definition(msg.ID, p.TextDocument.URI, p.Position)
+			startSemantic(msg.ID, p.TextDocument.URI, p.Position, nil, true, true)
+		case "textDocument/documentSymbol":
+			var p formattingParams
+			json.Unmarshal(msg.Params, &p)
+			s.documentSymbols(msg.ID, p.TextDocument.URI)
+		case "textDocument/references":
+			var p struct {
+				textDocumentPositionParams
+				Context struct{ IncludeDeclaration bool }
+			}
+			json.Unmarshal(msg.Params, &p)
+			startSemantic(msg.ID, p.TextDocument.URI, p.Position, nil, p.Context.IncludeDeclaration, false)
 		case "textDocument/rename":
 			var p renameParams
 			json.Unmarshal(msg.Params, &p)
-			s.rename(msg.ID, p.TextDocument.URI, p.Position, p.NewName)
+			startSemantic(msg.ID, p.TextDocument.URI, p.Position, &p.NewName, false, false)
 		case "textDocument/signatureHelp":
 			var p textDocumentPositionParams
 			json.Unmarshal(msg.Params, &p)
@@ -174,28 +304,28 @@ func (s *server) loop(r io.Reader) error {
 func (s *server) publishDiagnostics(uri, text string) {
 	var diags []diagnostic
 
+	path, pathErr := uriToPath(uri)
+	var lines []parser.SourceLine
 	circ, err := parser.Parse(text)
+	if pathErr == nil {
+		circ, lines, err = parser.ParseDocumentWithSourceMap(path, text, s.readSource)
+	}
 	if err != nil {
 		if d, ok := qerr.AsDiagnostic(err); ok {
-			diags = append(diags, diagnosticFromStructured(d))
+			diags = append(diags, diagnosticFromMapped(d, lines))
 		} else {
 			diags = append(diags, diagnosticFromMessage(err.Error(), 1))
 		}
 	} else if host := check.Check(circ); len(host) > 0 {
 		for _, d := range host {
-			diags = append(diags, diagnosticFromStructured(d))
+			diags = append(diags, diagnosticFromMapped(d, lines))
 		}
 	} else {
-		result, cerr := compile.CompileWithWarnings(text, compile.OpenQASM, true)
-		if cerr != nil {
-			diags = append(diags, diagnosticFromMessage(cerr.Error(), 1))
-		} else {
-			for _, w := range result.Warnings {
-				diags = append(diags, diagnosticFromMessage(w, 2))
-			}
+		for _, warning := range circ.Warnings {
+			diags = append(diags, diagnosticFromMessage(warning, 2))
 		}
 	}
-	diags = append(diags, packageDiagnostics(uri, text)...)
+	diags = append(diags, packageDiagnostics(uri, text, s.readSource)...)
 	if diags == nil {
 		diags = []diagnostic{}
 	}
@@ -203,6 +333,67 @@ func (s *server) publishDiagnostics(uri, text string) {
 	s.notify("textDocument/publishDiagnostics", map[string]any{
 		"uri": uri, "diagnostics": diags,
 	})
+}
+
+func (s *server) readSource(path string) ([]byte, error) {
+	if text, ok := s.docs[pathToURI(path)]; ok {
+		return []byte(text), nil
+	}
+	for uri, text := range s.docs {
+		if openPath, err := uriToPath(uri); err == nil && sameSourcePath(openPath, path) {
+			return []byte(text), nil
+		}
+	}
+	return os.ReadFile(path)
+}
+
+func sameSourcePath(a, b string) bool {
+	a, b = filepath.Clean(a), filepath.Clean(b)
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
+}
+
+func (s *server) refreshDependents(changed string) {
+	uris := make([]string, 0, len(s.docs))
+	for uri := range s.docs {
+		if uri != changed && (changed == "" || s.dependsOn(uri, changed, map[string]bool{})) {
+			uris = append(uris, uri)
+		}
+	}
+	sort.Strings(uris)
+	for _, uri := range uris {
+		s.publishDiagnostics(uri, s.docs[uri])
+	}
+}
+
+func (s *server) dependsOn(uri, changed string, seen map[string]bool) bool {
+	if uri == changed {
+		return true
+	}
+	path, err := uriToPath(uri)
+	if err != nil {
+		return false
+	}
+	changedPath, err := uriToPath(changed)
+	if err == nil && sameSourcePath(path, changedPath) {
+		return true
+	}
+	if seen[uri] || len(seen) >= 256 {
+		return false
+	}
+	seen[uri] = true
+	body, err := s.readSource(path)
+	if err != nil {
+		return false
+	}
+	for _, target := range importTargets(uri, string(body)) {
+		if s.dependsOn(pathToURI(target), changed, seen) {
+			return true
+		}
+	}
+	return false
 }
 
 var lineRe = regexp.MustCompile(`^line (\d+): (.*)$`)
@@ -227,6 +418,32 @@ func diagnosticFromMessage(msg string, severity int) diagnostic {
 		Source:   "quell",
 		Message:  text,
 	}
+}
+
+func diagnosticFromMapped(d qerr.Diagnostic, lines []parser.SourceLine) diagnostic {
+	result := diagnosticFromStructured(d)
+	if d.Line < 1 || d.Line > len(lines) {
+		return result
+	}
+	start := lines[d.Line-1]
+	if start.Path == "" {
+		return result
+	}
+	end := start
+	if d.EndLine >= 1 && d.EndLine <= len(lines) && lines[d.EndLine-1].Path == start.Path {
+		end = lines[d.EndLine-1]
+	}
+	positionFor := func(line parser.SourceLine, col int) position {
+		indent := len(line.Text) - len(strings.TrimLeft(line.Text, " \t"))
+		offset := min(len(line.Text), indent+max(0, col-1))
+		return position{Line: line.Line - 1, Character: len(utf16.Encode([]rune(line.Text[:offset])))}
+	}
+	result.Range = lspRange{Start: positionFor(start, d.Column), End: positionFor(end, d.EndColumn)}
+	if start.RootImportLine > 0 {
+		result.Related = []relatedDiagnostic{{Location: location{URI: pathToURI(start.Path), Range: result.Range}, Message: d.Message}}
+		result.Range = lineRange(start.RootImportLine)
+	}
+	return result
 }
 
 func diagnosticFromStructured(d qerr.Diagnostic) diagnostic {
@@ -271,12 +488,18 @@ type lspRange struct {
 	End   position `json:"end"`
 }
 
-type diagnostic struct {
-	Range    lspRange `json:"range"`
-	Severity int      `json:"severity"`
-	Source   string   `json:"source"`
-	Code     string   `json:"code,omitempty"`
+type relatedDiagnostic struct {
+	Location location `json:"location"`
 	Message  string   `json:"message"`
+}
+
+type diagnostic struct {
+	Related  []relatedDiagnostic `json:"relatedInformation,omitempty"`
+	Range    lspRange            `json:"range"`
+	Severity int                 `json:"severity"`
+	Source   string              `json:"source"`
+	Code     string              `json:"code,omitempty"`
+	Message  string              `json:"message"`
 }
 
 type textEdit struct {
@@ -289,8 +512,9 @@ type textDocumentIdentifier struct {
 }
 
 type textDocumentItem struct {
-	URI  string `json:"uri"`
-	Text string `json:"text"`
+	Version *int   `json:"version"`
+	URI     string `json:"uri"`
+	Text    string `json:"text"`
 }
 
 type didOpenParams struct {
@@ -298,9 +522,10 @@ type didOpenParams struct {
 }
 
 type didChangeParams struct {
-	TextDocument   textDocumentIdentifier `json:"textDocument"`
+	TextDocument   textDocumentItem `json:"textDocument"`
 	ContentChanges []struct {
-		Text string `json:"text"`
+		Text  string    `json:"text"`
+		Range *lspRange `json:"range"`
 	} `json:"contentChanges"`
 }
 
@@ -414,6 +639,9 @@ func (s *server) write(v any) {
 	body, _ := json.Marshal(v)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.beforeResponse != nil {
+		s.beforeResponse()
+	}
 	fmt.Fprintf(s.out, "Content-Length: %d\r\n\r\n", len(body))
 	s.out.Write(body)
 }
@@ -440,6 +668,9 @@ func (s *server) notify(method string, params any) {
 	}{"2.0", method, params})
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.beforeResponse != nil {
+		s.beforeResponse()
+	}
 	fmt.Fprintf(s.out, "Content-Length: %d\r\n\r\n", len(body))
 	s.out.Write(body)
 }

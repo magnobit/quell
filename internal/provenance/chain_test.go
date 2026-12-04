@@ -18,6 +18,9 @@ func TestBuildLocalChain(t *testing.T) {
 	if rec.Engine != EngineLocal || rec.Language == "" {
 		t.Fatalf("%+v", rec)
 	}
+	if rec.Seed == 0 || !rec.SeedGenerated {
+		t.Fatalf("random seed was not recorded: %+v", rec)
+	}
 	linked := Link(rec, "job-9", "exp-9", "local", "local-statevector", nil, nil)
 	if linked.ProviderJob != "job-9" || linked.ExperimentID != "exp-9" {
 		t.Fatalf("%+v", linked)

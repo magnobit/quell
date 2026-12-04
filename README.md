@@ -3,11 +3,14 @@
 [![Go](https://img.shields.io/badge/Go-1.25+-00ADD8.svg)](https://go.dev)
 [![Made by Magnobit](https://img.shields.io/badge/Made%20by-Magnobit-6C3BD1.svg)](https://magnobit.com)
 
-**Private.** This repo is Magnobit's proprietary quantum compiler/runtime — see [LICENSE](LICENSE). It's the engine behind Qubit Cloud, QubitLabs, and the public, Apache-2.0-licensed [quell-cli](https://github.com/magnobit/quell-cli), which depends on this module but doesn't contain its source. Don't add public-facing framing (open-source badges, public install instructions, external contributor workflow) back into this README — that belongs in quell-cli, not here.
+**GitHub visibility is public. The [LICENSE](LICENSE) is still proprietary and says not to copy or disclose this source.** Those two facts disagree. Public visibility is not an open-source grant. Do not change the license or the repository visibility from this README. The recommendation is in [docs/QUELL_OPEN_CORE_RECOMMENDATION.md](docs/QUELL_OPEN_CORE_RECOMMENDATION.md).
 
-**Quell is a readable, provider-independent quantum programming language and compiler toolchain built around a canonical IR, multi-target compilation, optimization, simulation, interoperability, and integration with the QubitLabs execution platform.**
+**Quell is a provider-neutral quantum programming language and compiler/runtime for portable hybrid quantum-classical workloads, where the target's semantics and capabilities allow it.**
 
-This repository is the proprietary compiler and runtime. The public [quell-cli](https://github.com/magnobit/quell-cli) is separately licensed (Apache-2.0). A public CLI does not make this module open source.
+The [MVP release candidate](docs/QUELL_MVP_RC.md) covers local CPU workflows, bounded compiler exports and routing, and local analysis. The [capability manifest](capabilities.yaml) defines the supported subsets and experimental paths. CUDA-Q NVIDIA execution is unverified for this candidate.
+
+
+This repository is the compiler, IR, optimizer, local simulator, and in-tree `cmd/quell` binary. [quell-cli](https://github.com/magnobit/quell-cli) is a separate Apache-2.0 wrapper. It does not contain this source. QubitLabs and Qubit Cloud are separate products. Local `quell` development does not require them. A public CLI does not make this module open source.
 
 ```quell
 H 0
@@ -57,10 +60,10 @@ Report vulnerabilities as described in [SECURITY.md](SECURITY.md). Do not put pr
 
 ## Quick start
 
-Internal/dev use only — this repo is private, so `go install` and Docker pulls only work for people with access to it. The public artifact is [quell-cli](https://github.com/magnobit/quell-cli); its binaries are what external users actually download.
+The GitHub repository is public, so a clone can succeed. [LICENSE](LICENSE) still restricts copying and disclosure. That is unresolved. External users should use the released [quell-cli](https://github.com/magnobit/quell-cli) binary until Magnobit publishes a license that matches the visibility. Local development of this tree does not need QubitLabs.
 
 ```bash
-# Build from source (requires Go 1.25+, repo access)
+# Build from this tree (Go 1.25+). License still applies.
 git clone https://github.com/magnobit/quell
 cd quell && go build ./cmd/quell
 
@@ -108,7 +111,7 @@ quell convert my_qiskit_circuit.py
 
 ## Docker
 
-No public image — this repo is private. Build locally:
+No published image is part of this license. Build locally:
 ```bash
 docker build -t quell .
 docker run --rm -v $(pwd):/workspace quell run /workspace/examples/bell.quell
@@ -443,6 +446,6 @@ circuit = Circuit().h(0).cnot(0, 1)
 
 ## License
 
-Proprietary — see [LICENSE](LICENSE). Copyright 2026 [Magnobit, Inc.](https://magnobit.com) All rights reserved.
+[LICENSE](LICENSE) is proprietary: confidential, all rights reserved, do not disclose. Copyright 2026 [Magnobit, Inc.](https://magnobit.com)
 
-The public, Apache-2.0-licensed artifact is [quell-cli](https://github.com/magnobit/quell-cli) — it depends on this module but doesn't contain this source.
+The GitHub repository is public. That does not replace the license. [quell-cli](https://github.com/magnobit/quell-cli) is Apache-2.0 and does not contain this source. See [docs/QUELL_OPEN_CORE_RECOMMENDATION.md](docs/QUELL_OPEN_CORE_RECOMMENDATION.md). Capability status is [capabilities.yaml](capabilities.yaml).

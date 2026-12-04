@@ -1,0 +1,1 @@
+{"config":{"code":"repetition","parameter":5,"initial":"one","rounds":8,"shots":4,"seed":11,"decoder":"none","noise":{"model":"phenomenological-pauli-v1","x":0.02,"y":0,"z":0,"measurement":0.01}}}

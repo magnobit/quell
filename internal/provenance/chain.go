@@ -37,10 +37,12 @@ func Build(src string, shots int) (Record, error) {
 	rec.VerifyStatus = ev.Status
 	body, _ := json.Marshal(ev)
 	rec.VerifyReport = string(body)
-	res, err := simulate.Run(src, shots)
+	res, err := simulate.RunProgramOpts(prog, simulate.Options{Shots: shots})
 	if err != nil {
 		return rec, err
 	}
+	rec.Seed = res.Seed
+	rec.SeedGenerated = res.SeedGenerated
 	counts, _ := json.Marshal(res.Counts)
 	rec.ResultHash = hashText(string(counts))
 	if len(circ.Observables) > 0 {

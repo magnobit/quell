@@ -21,21 +21,21 @@ var (
 	qregArrayRe = regexp.MustCompile(`(?i)^qreg\s+(\w+)\s*\[\s*(\d+)\s*\]\s*;?\s*$`)
 	qregOneRe   = regexp.MustCompile(`(?i)^qreg\s+(\w+)\s*;?\s*$`)
 	// Classical registers: creg c[2]; / bit[2] c; / bit c;
-	cregArrayRe = regexp.MustCompile(`(?i)^creg\s+(\w+)\s*\[\s*(\d+)\s*\]\s*;?\s*$`)
-	cregOneRe   = regexp.MustCompile(`(?i)^creg\s+(\w+)\s*;?\s*$`)
-	bitArrayRe  = regexp.MustCompile(`(?i)^bit\s*\[\s*(\d+)\s*\]\s+(\w+)\s*;?\s*$`)
-	bitOneRe    = regexp.MustCompile(`(?i)^bit\s+(\w+)\s*;?\s*$`)
-	gateCallRe  = regexp.MustCompile(`(?i)^([a-z][a-z0-9_]*)\s*(?:\(([^)]*)\))?\s+(.+?)\s*;?\s*$`)
-	qRefRe      = regexp.MustCompile(`(?i)(\w+)\s*\[\s*(\d+)\s*\]|(\w+)`)
+	cregArrayRe     = regexp.MustCompile(`(?i)^creg\s+(\w+)\s*\[\s*(\d+)\s*\]\s*;?\s*$`)
+	cregOneRe       = regexp.MustCompile(`(?i)^creg\s+(\w+)\s*;?\s*$`)
+	bitArrayRe      = regexp.MustCompile(`(?i)^bit\s*\[\s*(\d+)\s*\]\s+(\w+)\s*;?\s*$`)
+	bitOneRe        = regexp.MustCompile(`(?i)^bit\s+(\w+)\s*;?\s*$`)
+	gateCallRe      = regexp.MustCompile(`(?i)^([a-z][a-z0-9_]*)\s*(?:\(([^)]*)\))?\s+(.+?)\s*;?\s*$`)
+	qRefRe          = regexp.MustCompile(`(?i)(\w+)\s*\[\s*(\d+)\s*\]|(\w+)`)
 	measureRe       = regexp.MustCompile(`(?i)^measure\s+(.+?)\s*(?:->\s*.+)?\s*;?\s*$`)
 	measureAssignRe = regexp.MustCompile(`(?i)^(\w+(?:\s*\[\s*\d+\s*\])?)\s*=\s*measure\s+(.+?)\s*;?\s*$`)
 	// if (c[i] == v) body   |  if(c == v) body   |  optional { } / else
-	ifHeadRe = regexp.MustCompile(`(?i)^if\s*\(\s*(.+?)\s*\)\s*(.*)$`)
-	elseHeadRe = regexp.MustCompile(`(?i)^else\s*(.*)$`)
-	gateDefRe  = regexp.MustCompile(`(?i)^gate\s+`)
+	ifHeadRe    = regexp.MustCompile(`(?i)^if\s*\(\s*(.+?)\s*\)\s*(.*)$`)
+	elseHeadRe  = regexp.MustCompile(`(?i)^else\s*(.*)$`)
+	gateDefRe   = regexp.MustCompile(`(?i)^gate\s+`)
 	whileHeadRe = regexp.MustCompile(`(?i)^while\s*\(\s*(.+?)\s*\)\s*(.*)$`)
 	// OpenQASM 3: for i in [0:4] { … }  (end exclusive in some dialects — we treat as inclusive lo..hi-1 if hi>lo, else lo..hi)
-	forHeadRe = regexp.MustCompile(`(?i)^for\s+(?:uint\s+)?(\w+)\s+in\s*\[\s*(\d+)\s*:\s*(\d+)\s*\]\s*(.*)$`)
+	forHeadRe    = regexp.MustCompile(`(?i)^for\s+(?:uint\s+)?(\w+)\s+in\s*\[\s*(\d+)\s*:\s*(\d+)\s*\]\s*(.*)$`)
 	switchHeadRe = regexp.MustCompile(`(?i)^switch\s*\(\s*(.+?)\s*\)\s*(.*)$`)
 )
 
@@ -53,6 +53,16 @@ func ToQuell(src string) (string, error) {
 
 // Convert is ToQuell with structured warnings (skipped/unsupported lines logged).
 func Convert(src string) (Result, error) {
+	return convert(src, true)
+}
+
+// ConvertPreservingReadout omits the convenience terminal measurement added
+// by Convert when the input has no measurement.
+func ConvertPreservingReadout(src string) (Result, error) {
+	return convert(src, false)
+}
+
+func convert(src string, addDefaultMeasurement bool) (Result, error) {
 	src = stripQASMSourceComments(src)
 	var out strings.Builder
 	out.WriteString("// Converted from OpenQASM (thin import — common gates only)\n")
@@ -61,7 +71,7 @@ func Convert(src string) (Result, error) {
 		warnings = append(warnings, fmt.Sprintf("line %d: %s", lineNum, msg))
 	}
 
-	regs := map[string]int{} // register name → size (1 for scalar qubit)
+	regs := map[string]int{}  // register name → size (1 for scalar qubit)
 	cregs := map[string]int{} // classical register name → size
 	nextIdx := 0
 	qubitIndex := map[string]int{} // "q[0]" or "q0" → quell index
@@ -109,7 +119,7 @@ func Convert(src string) (Result, error) {
 			gm := gateCallRe.FindStringSubmatch(bodyLine)
 			if gm == nil {
 				warn(lineNum, "unsupported "+label+" body (need a single gate per statement): "+bodyLine)
-				out.WriteString("// unsupported "+label+": "+bodyLine+"\n")
+				out.WriteString("// unsupported " + label + ": " + bodyLine + "\n")
 				continue
 			}
 			g := strings.ToLower(gm[1])
@@ -118,13 +128,13 @@ func Convert(src string) (Result, error) {
 			qs, err := resolveQubits(targets, qubitIndex, regs)
 			if err != nil {
 				warn(lineNum, label+"-body: "+err.Error())
-				out.WriteString("// unsupported "+label+": "+bodyLine+"\n")
+				out.WriteString("// unsupported " + label + ": " + bodyLine + "\n")
 				continue
 			}
 			quell, ok := mapGate(g, args, qs)
 			if !ok {
 				warn(lineNum, "unsupported gate in "+label+"-body: "+g)
-				out.WriteString("// unsupported "+label+": "+bodyLine+"\n")
+				out.WriteString("// unsupported " + label + ": " + bodyLine + "\n")
 				continue
 			}
 			for _, part := range strings.Split(quell, "\n") {
@@ -595,7 +605,7 @@ func Convert(src string) (Result, error) {
 	if !sawGate {
 		return Result{Warnings: warnings}, fmt.Errorf("qasmimport: no supported gate statements found")
 	}
-	if !strings.Contains(out.String(), "MEASURE") {
+	if addDefaultMeasurement && !strings.Contains(out.String(), "MEASURE") {
 		out.WriteString("MEASURE\n")
 	}
 	return Result{Quell: out.String(), Warnings: warnings}, nil

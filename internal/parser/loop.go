@@ -15,6 +15,7 @@ const MaxHostLoopIters = 10000
 type LoopStmt struct {
 	Kind              string // "for" or "while"
 	Name              string
+	NameColumn        int
 	From, To          Expr
 	Cond              Expr
 	Body              []FnStmt
@@ -76,6 +77,7 @@ func (c *mlCursor) parseLoopStmt(depth int) (FnStmt, error) {
 		if name == "" {
 			return FnStmt{}, ifDiag(qerr.CodeSyntax, c.line(), c.col(), c.col()+1, "host for is missing an index name", "Write for i in 0..10 { ... }.")
 		}
+		loop.NameColumn = c.col()
 		c.bi += n
 		loop.Name = name
 		c.skip()
@@ -91,11 +93,11 @@ func (c *mlCursor) parseLoopStmt(depth int) (FnStmt, error) {
 		if len(parts) != 2 || strings.TrimSpace(parts[0]) == "" || strings.TrimSpace(parts[1]) == "" {
 			return FnStmt{}, ifDiag(qerr.CodeSyntax, rangeLine, rangeCol, rangeCol+len(strings.TrimSpace(rangeText)), "host for range must be start..end", "Use an inclusive int range, for example 0..10.")
 		}
-		loop.From, err = ParseExpr(strings.TrimSpace(parts[0]), rangeLine, rangeCol)
+		loop.From, err = c.parseReadExpr(parts[0], rangeLine, rangeCol)
 		if err != nil {
 			return FnStmt{}, err
 		}
-		loop.To, err = ParseExpr(strings.TrimSpace(parts[1]), rangeLine, rangeCol+len(parts[0])+2)
+		loop.To, err = c.parseReadExpr(parts[1], rangeLine, rangeCol+len(parts[0])+2)
 		if err != nil {
 			return FnStmt{}, err
 		}
@@ -104,11 +106,10 @@ func (c *mlCursor) parseLoopStmt(depth int) (FnStmt, error) {
 		if err != nil {
 			return FnStmt{}, err
 		}
-		condText = strings.TrimSpace(condText)
-		if condText == "" {
+		if strings.TrimSpace(condText) == "" {
 			return FnStmt{}, ifDiag(qerr.CodeSyntax, line, col, col+5, "host while is missing a condition", "Write while condition { ... }.")
 		}
-		loop.Cond, err = ParseExpr(condText, condLine, condCol)
+		loop.Cond, err = c.parseReadExpr(condText, condLine, condCol)
 		if err != nil {
 			return FnStmt{}, err
 		}
@@ -131,11 +132,15 @@ func (c *mlCursor) parseLoopStmt(depth int) (FnStmt, error) {
 }
 
 func parseVarLine(line string, lineNum int) (HostDecl, error) {
+	return parseVarLineAt(line, lineNum, 1)
+}
+
+func parseVarLineAt(line string, lineNum, column int) (HostDecl, error) {
 	trim := strings.TrimSpace(line)
 	if len(trim) < 3 || trim[:3] != "var" || (len(trim) > 3 && isIdentCont(trim[3])) {
 		return HostDecl{}, hostSyntax(lineNum, 1, len(line)+1, "var requires a name, a type, and an initializer")
 	}
-	d, err := parseLetLine("let"+trim[3:], lineNum)
+	d, err := parseLetLine(strings.Repeat(" ", column-1)+"let"+trim[3:], lineNum)
 	if err != nil {
 		return HostDecl{}, err
 	}
@@ -144,8 +149,12 @@ func parseVarLine(line string, lineNum int) (HostDecl, error) {
 }
 
 func parsePrintStmt(line string, lineNum int) (FnStmt, error) {
+	return parsePrintStmtAt(line, lineNum, 1)
+}
+
+func parsePrintStmtAt(line string, lineNum, column int) (FnStmt, error) {
 	trim := strings.TrimSpace(line)
-	ex, err := ParseExpr(trim, lineNum, 1)
+	ex, err := ParseExpr(trim, lineNum, column)
 	if err != nil {
 		return FnStmt{}, err
 	}

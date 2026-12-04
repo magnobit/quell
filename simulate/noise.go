@@ -3,6 +3,7 @@
 package simulate
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"math/rand"
@@ -22,6 +23,9 @@ type NoiseModel struct {
 	// BitFlip: with probability P apply X on the qubit (classical bit-flip
 	// channel). Source: `NOISE bit_flip 0.1` or `--noise bit_flip=0.1`.
 	BitFlip float64
+	// PhaseFlip applies Z with probability P. It is a trajectory channel,
+	// available from --noise phase_flip=<p>. It is not a density-matrix evolution.
+	PhaseFlip float64
 	// ReadoutError: after sampling a bitstring, flip each bit independently
 	// with this probability (classical SPAM / readout error).
 	ReadoutError float64
@@ -34,13 +38,13 @@ func (n NoiseModel) Active() bool {
 
 // GateNoise is true when a channel must run during gate application.
 func (n NoiseModel) GateNoise() bool {
-	return n.Depolarizing > 0 || n.AmplitudeDamping > 0 || n.PhaseDamping > 0 || n.BitFlip > 0
+	return n.Depolarizing > 0 || n.AmplitudeDamping > 0 || n.PhaseDamping > 0 || n.BitFlip > 0 || n.PhaseFlip > 0
 }
 
 // Validate returns an error if parameters are out of [0,1].
 func (n NoiseModel) Validate() error {
 	check := func(name string, v float64) error {
-		if v < 0 || v > 1 {
+		if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 || v > 1 {
 			return fmt.Errorf("noise: %s=%g must be in [0,1]", name, v)
 		}
 		return nil
@@ -55,6 +59,9 @@ func (n NoiseModel) Validate() error {
 		return err
 	}
 	if err := check("bit_flip", n.BitFlip); err != nil {
+		return err
+	}
+	if err := check("phase_flip", n.PhaseFlip); err != nil {
 		return err
 	}
 	return check("readout", n.ReadoutError)
@@ -83,6 +90,9 @@ func (n NoiseModel) ApplyAfterGate(sv *StateVector, qubits []int, rng *rand.Rand
 		if n.BitFlip > 0 && rng.Float64() < n.BitFlip {
 			sv.X(q)
 		}
+		if n.PhaseFlip > 0 && rng.Float64() < n.PhaseFlip {
+			sv.Z(q)
+		}
 	}
 }
 
@@ -109,17 +119,33 @@ func (n NoiseModel) ApplyReadout(bitstring string, rng *rand.Rand) string {
 
 // CorruptCounts applies readout error shot-by-shot to an ideal counts map.
 func (n NoiseModel) CorruptCounts(counts map[string]int, rng *rand.Rand) map[string]int {
+	result, _ := n.corruptCountsContext(context.Background(), counts, rng)
+	return result
+}
+
+func (n NoiseModel) corruptCountsContext(ctx context.Context, counts map[string]int, rng *rand.Rand) (map[string]int, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if n.ReadoutError <= 0 || rng == nil {
-		return counts
+		return counts, nil
 	}
 	out := make(map[string]int)
 	for bit, c := range counts {
 		for i := 0; i < c; i++ {
+			if i&255 == 0 {
+				if err := ctx.Err(); err != nil {
+					return nil, err
+				}
+			}
 			k := n.ApplyReadout(bit, rng)
 			out[k]++
 		}
 	}
-	return out
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func applyDepolarizing(sv *StateVector, q int, p float64, rng *rand.Rand) {
@@ -151,6 +177,9 @@ func applyAmplitudeDamping(sv *StateVector, q int, gamma float64, rng *rand.Rand
 	s := 1 << q
 	p1 := 0.0
 	for i, a := range sv.amp {
+		if sv.interrupted(i) {
+			return
+		}
 		if i&s != 0 {
 			p1 += real(a)*real(a) + imag(a)*imag(a)
 		}
@@ -159,12 +188,24 @@ func applyAmplitudeDamping(sv *StateVector, q int, gamma float64, rng *rand.Rand
 		return
 	}
 	if rng.Float64() < gamma*p1 {
-		sv.Reset(q)
+		scale := 1 / math.Sqrt(p1)
+		for i := 0; i < sv.dim; i++ {
+			if sv.interrupted(i) {
+				return
+			}
+			if i&s == 0 {
+				sv.amp[i] = sv.amp[i|s] * complex(scale, 0)
+				sv.amp[i|s] = 0
+			}
+		}
 		return
 	}
 	scale := math.Sqrt(1 - gamma)
 	norm := 0.0
 	for i := range sv.amp {
+		if sv.interrupted(i) {
+			return
+		}
 		if i&s != 0 {
 			sv.amp[i] *= complex(scale, 0)
 		}
@@ -174,6 +215,9 @@ func applyAmplitudeDamping(sv *StateVector, q int, gamma float64, rng *rand.Rand
 	if norm > 0 {
 		inv := 1 / math.Sqrt(norm)
 		for i := range sv.amp {
+			if sv.interrupted(i) {
+				return
+			}
 			sv.amp[i] *= complex(inv, 0)
 		}
 	}
@@ -206,10 +250,12 @@ func ParseNoiseFlag(s string) (NoiseModel, error) {
 		n.PhaseDamping = f
 	case "bit_flip", "bit-flip", "bitflip":
 		n.BitFlip = f
+	case "phase_flip", "phase-flip", "phaseflip":
+		n.PhaseFlip = f
 	case "readout", "readout_error", "spam":
 		n.ReadoutError = f
 	default:
-		return n, fmt.Errorf("noise: unknown model %q (depolarizing|amplitude_damping|phase_damping|bit_flip|readout)", name)
+		return n, fmt.Errorf("noise: unknown model %q (depolarizing|amplitude_damping|phase_damping|bit_flip|phase_flip|readout)", name)
 	}
 	return n, n.Validate()
 }
@@ -228,6 +274,9 @@ func MergeNoise(a, b NoiseModel) NoiseModel {
 	}
 	if b.BitFlip > 0 {
 		out.BitFlip = b.BitFlip
+	}
+	if b.PhaseFlip > 0 {
+		out.PhaseFlip = b.PhaseFlip
 	}
 	if b.ReadoutError > 0 {
 		out.ReadoutError = b.ReadoutError

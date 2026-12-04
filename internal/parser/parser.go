@@ -4,6 +4,8 @@ package parser
 
 import (
 	"bufio"
+	"context"
+	"errors"
 	"fmt"
 	"math"
 	"regexp"
@@ -213,6 +215,27 @@ func parseCond(expr string) (cbit, eq, rightBit int, err error) {
 //
 // Non-fatal semantic issues are returned in Circuit.Warnings.
 func Parse(src string) (*Circuit, error) {
+	return ParseContext(context.Background(), src)
+}
+
+// ParseContext parses source with cancellation between source statements.
+func ParseContext(ctx context.Context, src string) (*Circuit, error) {
+	return parseContext(ctx, src, nil)
+}
+
+var errEmptyCircuit = errors.New("empty circuit: no gate instructions found")
+
+func parseContext(ctx context.Context, src string, trace *macroTrace) (*Circuit, error) {
+	frame, _ := ctx.Value(parseLimitKey{}).(parseLimitFrame)
+	if frame.work == nil {
+		frame.work = &parseWork{}
+	}
+	frame.depth++
+	if len(src) > 1<<20 || frame.depth > 64 {
+		return nil, fmt.Errorf("parser source/depth resource limit exceeded")
+	}
+	ctx = context.WithValue(ctx, parseLimitKey{}, frame)
+
 	var instructions []Instruction
 	maxQubit := -1
 	namedQubits := map[string]int{}
@@ -236,6 +259,9 @@ func Parse(src string) (*Circuit, error) {
 	i := 0
 
 	for i < len(allLines) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		lineNum := i + 1
 		raw := allLines[i]
 		i++
@@ -260,7 +286,7 @@ func Parse(src string) (*Circuit, error) {
 			}
 			model := strings.ToLower(strings.ReplaceAll(tokens[1], "-", "_"))
 			rate, err := strconv.ParseFloat(tokens[2], 64)
-			if err != nil || rate < 0 || rate > 1 {
+			if err != nil || math.IsNaN(rate) || math.IsInf(rate, 0) || rate < 0 || rate > 1 {
 				return nil, fmt.Errorf("line %d: NOISE rate must be a float in [0,1], got %q", lineNum, tokens[2])
 			}
 			switch model {
@@ -290,6 +316,7 @@ func Parse(src string) (*Circuit, error) {
 				return nil, fmt.Errorf("line %d: cannot redefine built-in gate %s", lineNum, name)
 			}
 			gateDefs[name] = def
+			trace.add(lineNum, lineNum, true)
 			continue
 		}
 
@@ -347,6 +374,10 @@ func Parse(src string) (*Circuit, error) {
 			cp := qfn
 			qfns[qfn.Name] = &cp
 			quantum = append(quantum, qfn)
+			if trace != nil {
+				source := quantumSource{line, lineNum, len(raw) - len(strings.TrimLeft(raw, " \t")) + 1}
+				trace.addQuantum(&qfn, source, source.column+qfn.nameColumn-1, true)
+			}
 			continue
 		}
 		if isFnLine(line) {
@@ -417,7 +448,7 @@ func Parse(src string) (*Circuit, error) {
 			}
 			for v := lo; v <= hi; v++ {
 				expanded := expandLoopVar(bodyLines, varName, v)
-				sub, err := Parse(expanded)
+				sub, err := ParseContext(ctx, expanded)
 				if err != nil {
 					return nil, fmt.Errorf("line %d: FOR body (i=%d): %w", lineNum, v, err)
 				}
@@ -431,6 +462,9 @@ func Parse(src string) (*Circuit, error) {
 						}
 					}
 					trackIFQubits(&inst, &maxQubit, paramSet)
+					if err := chargeParseWork(frame.work); err != nil {
+						return nil, err
+					}
 					instructions = append(instructions, inst)
 				}
 			}
@@ -455,7 +489,7 @@ func Parse(src string) (*Circuit, error) {
 			if err != nil {
 				return nil, fmt.Errorf("line %d: WHILE: %w", lineNum, err)
 			}
-			bodyCirc, err := Parse(strings.Join(bodyLines, "\n") + "\n")
+			bodyCirc, err := ParseContext(ctx, strings.Join(bodyLines, "\n")+"\n")
 			if err != nil {
 				return nil, fmt.Errorf("line %d: WHILE body: %w", lineNum, err)
 			}
@@ -469,6 +503,9 @@ func Parse(src string) (*Circuit, error) {
 				trackIFQubits(&inst, &maxQubit, paramSet)
 			}
 			trackCondQubits(cbit, rightBit, &maxQubit)
+			if err := chargeParseWork(frame.work); err != nil {
+				return nil, err
+			}
 			instructions = append(instructions, Instruction{
 				Gate: "WHILE", CondCbit: cbit, CondEq: eq, CondRightBit: rightBit, MaxIter: maxIt,
 				ThenBody: bodyCirc.Instructions, Line: lineNum,
@@ -495,11 +532,14 @@ func Parse(src string) (*Circuit, error) {
 			if err != nil {
 				return nil, fmt.Errorf("line %d: SWITCH: %w", lineNum, err)
 			}
-			cases, err := parseSwitchCases(bodyLines, lineNum, &maxQubit, paramSet)
+			cases, err := parseSwitchCases(ctx, bodyLines, lineNum, &maxQubit, paramSet)
 			if err != nil {
 				return nil, err
 			}
 			trackCondQubits(cbit, -1, &maxQubit)
+			if err := chargeParseWork(frame.work); err != nil {
+				return nil, err
+			}
 			instructions = append(instructions, Instruction{
 				Gate: "SWITCH", CondCbit: cbit, CondRightBit: -1, Cases: cases, Line: lineNum,
 			})
@@ -516,7 +556,7 @@ func Parse(src string) (*Circuit, error) {
 			if err != nil {
 				return nil, fmt.Errorf("line %d: PAR: %w", lineNum, err)
 			}
-			bodyCirc, err := Parse(strings.Join(bodyLines, "\n") + "\n")
+			bodyCirc, err := ParseContext(ctx, strings.Join(bodyLines, "\n")+"\n")
 			if err != nil {
 				return nil, fmt.Errorf("line %d: PAR body: %w", lineNum, err)
 			}
@@ -541,6 +581,9 @@ func Parse(src string) (*Circuit, error) {
 				}
 				trackIFQubits(inst, &maxQubit, paramSet)
 			}
+			if err := chargeParseWork(frame.work); err != nil {
+				return nil, err
+			}
 			instructions = append(instructions, Instruction{
 				Gate: "PAR", ThenBody: bodyCirc.Instructions, CondRightBit: -1, Line: lineNum,
 			})
@@ -558,6 +601,9 @@ func Parse(src string) (*Circuit, error) {
 				return nil, fmt.Errorf("line %d: ASSERT: %w", lineNum, err)
 			}
 			trackCondQubits(cbit, rightBit, &maxQubit)
+			if err := chargeParseWork(frame.work); err != nil {
+				return nil, err
+			}
 			instructions = append(instructions, Instruction{
 				Gate: "ASSERT", CondCbit: cbit, CondEq: eq, CondRightBit: rightBit, Line: lineNum,
 			})
@@ -567,7 +613,7 @@ func Parse(src string) (*Circuit, error) {
 		// MEASURE q -> c[i]  (or MEASURE q0 q1 -> c[0] c[1])
 		if keyword == "MEASURE" {
 			if m := measArrowRe.FindStringSubmatch(line); m != nil {
-				leftCirc, err := Parse("MEASURE " + strings.TrimSpace(m[1]) + "\n")
+				leftCirc, err := ParseContext(ctx, "MEASURE "+strings.TrimSpace(m[1])+"\n")
 				if err != nil {
 					return nil, fmt.Errorf("line %d: MEASURE: %w", lineNum, err)
 				}
@@ -588,6 +634,9 @@ func Parse(src string) (*Circuit, error) {
 					if t > maxQubit {
 						maxQubit = t
 					}
+				}
+				if err := chargeParseWork(frame.work); err != nil {
+					return nil, err
 				}
 				instructions = append(instructions, Instruction{
 					Gate: "MEASURE", Qubits: left.Qubits, QubitNames: left.QubitNames,
@@ -614,7 +663,7 @@ func Parse(src string) (*Circuit, error) {
 				if err != nil {
 					return nil, fmt.Errorf("line %d: IF: %w", lineNum, err)
 				}
-				thenCirc, err := Parse(strings.Join(thenLines, "\n") + "\n")
+				thenCirc, err := ParseContext(ctx, strings.Join(thenLines, "\n")+"\n")
 				if err != nil {
 					return nil, fmt.Errorf("line %d: IF then-body: %w", lineNum, err)
 				}
@@ -643,7 +692,7 @@ func Parse(src string) (*Circuit, error) {
 						if err != nil {
 							return nil, fmt.Errorf("line %d: ELSE: %w", lineNum, err)
 						}
-						elseCirc, err := Parse(strings.Join(elseLines, "\n") + "\n")
+						elseCirc, err := ParseContext(ctx, strings.Join(elseLines, "\n")+"\n")
 						if err != nil {
 							return nil, fmt.Errorf("line %d: ELSE body: %w", lineNum, err)
 						}
@@ -661,6 +710,9 @@ func Parse(src string) (*Circuit, error) {
 					break
 				}
 				trackCondQubits(cbit, rightBit, &maxQubit)
+				if err := chargeParseWork(frame.work); err != nil {
+					return nil, err
+				}
 				instructions = append(instructions, Instruction{
 					Gate: "IF", CondCbit: cbit, CondEq: eq, CondRightBit: rightBit,
 					ThenBody: thenCirc.Instructions, ElseBody: elseBody, Line: lineNum,
@@ -676,7 +728,7 @@ func Parse(src string) (*Circuit, error) {
 			if err != nil {
 				return nil, fmt.Errorf("line %d: IF: %w", lineNum, err)
 			}
-			bodyCirc, err := Parse(m[2])
+			bodyCirc, err := ParseContext(ctx, m[2])
 			if err != nil {
 				return nil, fmt.Errorf("line %d: IF body: %w", lineNum, err)
 			}
@@ -693,6 +745,9 @@ func Parse(src string) (*Circuit, error) {
 			trackIFQubits(&body, &maxQubit, paramSet)
 			trackCondQubits(cbit, rightBit, &maxQubit)
 			bodyCopy := body
+			if err := chargeParseWork(frame.work); err != nil {
+				return nil, err
+			}
 			instructions = append(instructions, Instruction{
 				Gate: "IF", CondCbit: cbit, CondEq: eq, CondRightBit: rightBit, Body: &bodyCopy, Line: lineNum,
 			})
@@ -707,7 +762,7 @@ func Parse(src string) (*Circuit, error) {
 					continue
 				}
 				if baseName, n, ok := splitRegister(name); ok {
-					if n > maxQubitRegister {
+					if n > maxQubitRegister || n > 65536-nextNamedIdx {
 						return nil, fmt.Errorf("line %d: QL2602: qubit register %s[%d] exceeds the limit of %d", lineNum, baseName, n, maxQubitRegister)
 					}
 					if _, exists := regs[baseName]; exists {
@@ -747,6 +802,7 @@ func Parse(src string) (*Circuit, error) {
 
 		gate := keyword
 		if def, ok := gateDefs[gate]; ok {
+			trace.add(def.line, lineNum, false)
 			callArgs := tokens[1:]
 			if len(callArgs) != len(def.params) {
 				return nil, fmt.Errorf("line %d: gate %s requires %d qubit arg(s), got %d", lineNum, gate, len(def.params), len(callArgs))
@@ -762,7 +818,7 @@ func Parse(src string) (*Circuit, error) {
 				subst[p] = arg
 			}
 			expanded := expandGateBody(def.body, subst)
-			sub, err := Parse(expanded)
+			sub, err := ParseContext(ctx, expanded)
 			if err != nil {
 				return nil, fmt.Errorf("line %d: expanding gate %s: %w", lineNum, gate, err)
 			}
@@ -781,12 +837,22 @@ func Parse(src string) (*Circuit, error) {
 					}
 				}
 				inst.Line = lineNum
+				if err := chargeParseWork(frame.work); err != nil {
+					return nil, err
+				}
 				instructions = append(instructions, inst)
 			}
 			continue
 		}
 
 		if _, ok := qfns[tokens[0]]; ok || isQuantumModifier(tokens[0]) {
+			if trace != nil {
+				source := quantumSource{line, lineNum, len(raw) - len(strings.TrimLeft(raw, " \t")) + 1}
+				name, col := quantumCallee(source)
+				if fn := qfns[name]; fn != nil {
+					trace.addQuantum(fn, source, col, false)
+				}
+			}
 			insts, err := lowerQuantumStatement(tokens, qfns, nil, namedQubits, regs, lineNum)
 			if err != nil {
 				return nil, err
@@ -796,6 +862,9 @@ func Parse(src string) (*Circuit, error) {
 					if q > maxQubit {
 						maxQubit = q
 					}
+				}
+				if err := chargeParseWork(frame.work); err != nil {
+					return nil, err
 				}
 				instructions = append(instructions, inst)
 			}
@@ -885,6 +954,9 @@ func Parse(src string) (*Circuit, error) {
 			}
 		}
 
+		if err := chargeParseWork(frame.work); err != nil {
+			return nil, err
+		}
 		instructions = append(instructions, Instruction{
 			Gate:       gate,
 			Qubits:     qubits,
@@ -895,10 +967,29 @@ func Parse(src string) (*Circuit, error) {
 		})
 	}
 
-	if len(instructions) == 0 && len(host) == 0 && len(fns) == 0 {
-		return nil, fmt.Errorf("empty circuit: no gate instructions found")
+	if trace != nil {
+		for _, kernel := range quantum {
+			for _, source := range kernel.bodySources {
+				name, col := quantumCallee(source)
+				if fn := qfns[name]; fn != nil {
+					// An inline body is relative to the trimmed header.
+					if source.line == kernel.Line {
+						raw := trace.lines[source.line-1].Text
+						col += len(raw) - len(strings.TrimLeft(raw, " \t"))
+					}
+					trace.addQuantum(fn, source, col, false)
+				}
+			}
+		}
 	}
 
+	if len(instructions) == 0 && len(host) == 0 && len(fns) == 0 {
+		return nil, errEmptyCircuit
+	}
+
+	if maxQubit >= 65536 || nextNamedIdx > 65536 {
+		return nil, fmt.Errorf("parser qubit resource limit exceeded (65536)")
+	}
 	nq := maxQubit + 1
 	if nq < nextNamedIdx {
 		nq = nextNamedIdx
@@ -1294,7 +1385,7 @@ func parseMeasTargets(s string, nQ int) ([]int, error) {
 	return out, nil
 }
 
-func parseSwitchCases(bodyLines []string, lineNum int, maxQubit *int, paramSet map[string]bool) ([]CaseArm, error) {
+func parseSwitchCases(ctx context.Context, bodyLines []string, lineNum int, maxQubit *int, paramSet map[string]bool) ([]CaseArm, error) {
 	var cases []CaseArm
 	var cur *CaseArm
 	var bodyAcc []string
@@ -1304,7 +1395,7 @@ func parseSwitchCases(bodyLines []string, lineNum int, maxQubit *int, paramSet m
 		}
 		src := strings.Join(bodyAcc, "\n")
 		if strings.TrimSpace(src) != "" {
-			circ, err := Parse(src + "\n")
+			circ, err := ParseContext(ctx, src+"\n")
 			if err != nil {
 				return fmt.Errorf("line %d: SWITCH case body: %w", lineNum, err)
 			}

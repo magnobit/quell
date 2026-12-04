@@ -1,0 +1,9 @@
+{
+  "config": {
+    "code": "repetition", "parameter": 3, "initial": "plus",
+    "rounds": 4, "shots": 1, "seed": 42, "decoder": "none",
+    "noise": {"model": "phenomenological-pauli-v1", "x": 0, "y": 0, "z": 0, "measurement": 0},
+    "injections": [{"round": 2, "shot": 0, "qubit": 1, "pauli": "X"}],
+    "measurement_flips": [{"round": 3, "shot": 0, "check": "s0"}]
+  }
+}

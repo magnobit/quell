@@ -1,0 +1,35 @@
+name: Stage 3 archive acceptance
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: Windows, arch: X64, target: windows/amd64}
+          - {os: Linux, arch: X64, target: linux/amd64}
+          - {os: Linux, arch: ARM64, target: linux/arm64}
+          - {os: macOS, arch: X64, target: darwin/amd64}
+          - {os: macOS, arch: ARM64, target: darwin/arm64}
+    runs-on: [self-hosted, "${{ matrix.os }}", "${{ matrix.arch }}"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Repeat builds and execute one native archive
+        env:
+          TARGET: ${{ matrix.target }}
+        shell: bash
+        run: |
+          go version
+          python3 --version
+          out="$(mktemp -d)"
+          trap 'rm -rf -- "$out"' EXIT
+          python3 tools/package_quell.py "$out/first" --target "$TARGET"
+          python3 tools/package_quell.py "$out/second" --target "$TARGET"
+          diff "$out/first/SHA256SUMS" "$out/second/SHA256SUMS"
+          python3 tools/accept_quell.py "$out/first"

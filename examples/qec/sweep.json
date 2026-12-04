@@ -1,0 +1,216 @@
+{
+  "action": "sweep",
+  "sweep": {
+    "schema": "quell-qec-sweep-request-v1",
+    "cases": [
+      {
+        "code": "repetition",
+        "parameter": 3,
+        "decoder": "repetition-reference-v1",
+        "rounds": 2,
+        "shots": 16,
+        "seed": 42,
+        "noise": {
+          "x": 0.005,
+          "measurement": 0.0025
+        }
+      },
+      {
+        "code": "repetition",
+        "parameter": 3,
+        "decoder": "repetition-reference-v1",
+        "rounds": 4,
+        "shots": 32,
+        "seed": 11,
+        "noise": {
+          "x": 0.005,
+          "measurement": 0.0025
+        }
+      },
+      {
+        "code": "repetition",
+        "parameter": 3,
+        "decoder": "repetition-reference-v1",
+        "rounds": 2,
+        "shots": 16,
+        "seed": 42,
+        "noise": {
+          "x": 0.02,
+          "measurement": 0.01
+        }
+      },
+      {
+        "code": "repetition",
+        "parameter": 3,
+        "decoder": "repetition-reference-v1",
+        "rounds": 4,
+        "shots": 32,
+        "seed": 11,
+        "noise": {
+          "x": 0.02,
+          "measurement": 0.01
+        }
+      },
+      {
+        "code": "repetition",
+        "parameter": 5,
+        "decoder": "repetition-mwpm-v1",
+        "rounds": 2,
+        "shots": 16,
+        "seed": 42,
+        "noise": {
+          "x": 0.005,
+          "measurement": 0.0025
+        }
+      },
+      {
+        "code": "repetition",
+        "parameter": 5,
+        "decoder": "repetition-mwpm-v1",
+        "rounds": 4,
+        "shots": 32,
+        "seed": 11,
+        "noise": {
+          "x": 0.005,
+          "measurement": 0.0025
+        }
+      },
+      {
+        "code": "repetition",
+        "parameter": 5,
+        "decoder": "repetition-mwpm-v1",
+        "rounds": 2,
+        "shots": 16,
+        "seed": 42,
+        "noise": {
+          "x": 0.02,
+          "measurement": 0.01
+        }
+      },
+      {
+        "code": "repetition",
+        "parameter": 5,
+        "decoder": "repetition-mwpm-v1",
+        "rounds": 4,
+        "shots": 32,
+        "seed": 11,
+        "noise": {
+          "x": 0.02,
+          "measurement": 0.01
+        }
+      },
+      {
+        "code": "rotated-surface",
+        "parameter": 3,
+        "decoder": "surface-mwpm-v1",
+        "rounds": 2,
+        "shots": 16,
+        "seed": 42,
+        "noise": {
+          "x": 0.0016666666666666668,
+          "y": 0.0016666666666666668,
+          "z": 0.0016666666666666668,
+          "measurement": 0.0025
+        }
+      },
+      {
+        "code": "rotated-surface",
+        "parameter": 3,
+        "decoder": "surface-mwpm-v1",
+        "rounds": 4,
+        "shots": 32,
+        "seed": 11,
+        "noise": {
+          "x": 0.0016666666666666668,
+          "y": 0.0016666666666666668,
+          "z": 0.0016666666666666668,
+          "measurement": 0.0025
+        }
+      },
+      {
+        "code": "rotated-surface",
+        "parameter": 3,
+        "decoder": "surface-mwpm-v1",
+        "rounds": 2,
+        "shots": 16,
+        "seed": 42,
+        "noise": {
+          "x": 0.006666666666666667,
+          "y": 0.006666666666666667,
+          "z": 0.006666666666666667,
+          "measurement": 0.01
+        }
+      },
+      {
+        "code": "rotated-surface",
+        "parameter": 3,
+        "decoder": "surface-mwpm-v1",
+        "rounds": 4,
+        "shots": 32,
+        "seed": 11,
+        "noise": {
+          "x": 0.006666666666666667,
+          "y": 0.006666666666666667,
+          "z": 0.006666666666666667,
+          "measurement": 0.01
+        }
+      },
+      {
+        "code": "rotated-surface",
+        "parameter": 5,
+        "decoder": "surface-mwpm-v1",
+        "rounds": 2,
+        "shots": 16,
+        "seed": 42,
+        "noise": {
+          "x": 0.0016666666666666668,
+          "y": 0.0016666666666666668,
+          "z": 0.0016666666666666668,
+          "measurement": 0.0025
+        }
+      },
+      {
+        "code": "rotated-surface",
+        "parameter": 5,
+        "decoder": "surface-mwpm-v1",
+        "rounds": 4,
+        "shots": 32,
+        "seed": 11,
+        "noise": {
+          "x": 0.0016666666666666668,
+          "y": 0.0016666666666666668,
+          "z": 0.0016666666666666668,
+          "measurement": 0.0025
+        }
+      },
+      {
+        "code": "rotated-surface",
+        "parameter": 5,
+        "decoder": "surface-mwpm-v1",
+        "rounds": 2,
+        "shots": 16,
+        "seed": 42,
+        "noise": {
+          "x": 0.006666666666666667,
+          "y": 0.006666666666666667,
+          "z": 0.006666666666666667,
+          "measurement": 0.01
+        }
+      },
+      {
+        "code": "rotated-surface",
+        "parameter": 5,
+        "decoder": "surface-mwpm-v1",
+        "rounds": 4,
+        "shots": 32,
+        "seed": 11,
+        "noise": {
+          "x": 0.006666666666666667,
+          "y": 0.006666666666666667,
+          "z": 0.006666666666666667,
+          "measurement": 0.01
+        }
+      }
+    ]
+  }
+}

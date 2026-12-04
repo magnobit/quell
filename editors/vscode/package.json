@@ -1,0 +1,102 @@
+{
+  "name": "quell-local",
+  "displayName": "Quell Local",
+  "description": "Quell source editing and local compiler integration",
+  "version": "0.1.0",
+  "publisher": "magnobit",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "main": "./out/extension.js",
+  "extensionKind": [
+    "workspace"
+  ],
+  "activationEvents": [
+    "onLanguage:quell"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Syntax highlighting is available. Trust the workspace to launch the local Quell executable."
+    }
+  },
+  "scripts": {
+    "build": "tsc -p ."
+  },
+  "dependencies": {
+    "vscode-languageclient": "9.0.1"
+  },
+  "devDependencies": {
+    "typescript": "5.8.3",
+    "@types/vscode": "1.90.0",
+    "@types/node": "22.15.3"
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "quell",
+        "extensions": [
+          ".quell"
+        ],
+        "aliases": [
+          "Quell"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "quell",
+        "scopeName": "source.quell",
+        "path": "./syntax.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "quell.run",
+        "title": "Quell: Run Current Quell File"
+      },
+      {
+        "command": "quell.check",
+        "title": "Quell: Check Quell Project"
+      },
+      {
+        "command": "quell.compile",
+        "title": "Quell: Compile Quell Project"
+      },
+      {
+        "command": "quell.test",
+        "title": "Quell: Run Quell Tests"
+      },
+      {
+        "command": "quell.version",
+        "title": "Quell: Show Quell Version and Capabilities"
+      },
+      {
+        "command": "quell.build",
+        "title": "Quell: Build Project"
+      },
+      {
+        "command": "quell.restart",
+        "title": "Quell: Restart Quell Language Server"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "quell",
+        "path": "./snippets.json"
+      }
+    ],
+    "configuration": {
+      "title": "Quell",
+      "properties": {
+        "quell.executable": {
+          "type": "string",
+          "default": "quell",
+          "scope": "machine",
+          "description": "Quell executable on PATH or an absolute path to the locally installed executable."
+        }
+      }
+    }
+  }
+}

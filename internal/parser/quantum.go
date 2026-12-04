@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/magnobit/quell/qerr"
 )
@@ -14,10 +15,12 @@ import (
 // existing instruction list before IR lowering. It is not a gate macro
 // and not a host function.
 type QuantumFn struct {
-	Name   string
-	Params []QParam
-	Body   []string
-	Line   int
+	Name        string
+	Params      []QParam
+	Body        []string
+	Line        int
+	nameColumn  int
+	bodySources []quantumSource
 }
 
 // QParam is one quantum-fn parameter.
@@ -82,6 +85,7 @@ func parseQuantumAt(lines []string, idx *int, header string, headerLine int) (Qu
 	if strings.Contains(rest, "->") {
 		return QuantumFn{}, fnSyntax(headerLine, 1, len(header)+1, "quantum fn has no host return type", "Drop -> type. A quantum fn is a kernel, not a host function.")
 	}
+	nameColumn := len(s) - len(rest) + 1
 	name, nlen := scanIdent(rest)
 	if name == "" || !isIdent(name) {
 		return QuantumFn{}, fnSyntax(headerLine, 1, len(header)+1, "quantum fn requires a name", "Write quantum fn name(q: qubit) { ... }.")
@@ -105,7 +109,7 @@ func parseQuantumAt(lines []string, idx *int, header string, headerLine int) (Qu
 	if after == "" || after[0] != '{' {
 		return QuantumFn{}, fnSyntax(headerLine, 1, len(header)+1, "quantum fn requires a body", "Open the body with {.")
 	}
-	body, err := takeQuantumBody(lines, idx, after[1:], headerLine)
+	body, sources, err := takeQuantumBody(lines, idx, after[1:], headerLine, len(s)-len(after)+2)
 	if err != nil {
 		return QuantumFn{}, err
 	}
@@ -122,7 +126,7 @@ func parseQuantumAt(lines []string, idx *int, header string, headerLine int) (Qu
 			return QuantumFn{}, fnSyntax(headerLine, 1, len(header)+1, "quantum fn cannot contain host statements", "Move host code out of the kernel.")
 		}
 	}
-	return QuantumFn{Name: name, Params: params, Body: body, Line: headerLine}, nil
+	return QuantumFn{Name: name, Params: params, Body: body, Line: headerLine, nameColumn: nameColumn, bodySources: sources}, nil
 }
 
 func parseQParams(s string, line int) ([]QParam, error) {
@@ -155,8 +159,13 @@ func parseQParams(s string, line int) ([]QParam, error) {
 	return out, nil
 }
 
-func takeQuantumBody(lines []string, idx *int, first string, headerLine int) ([]string, error) {
-	var chunks []string
+type quantumSource struct {
+	text         string
+	line, column int
+}
+
+func takeQuantumBody(lines []string, idx *int, first string, headerLine, firstCol int) ([]string, []quantumSource, error) {
+	var chunks []quantumSource
 	depth := 1
 	consume := func(s string) (done bool, err error) {
 		for _, r := range s {
@@ -178,23 +187,23 @@ func takeQuantumBody(lines []string, idx *int, first string, headerLine int) ([]
 	before, _, found := strings.Cut(first, "}")
 	if found && !strings.Contains(before, "{") {
 		if strings.TrimSpace(before) != "" {
-			chunks = append(chunks, before)
+			chunks = append(chunks, quantumSource{before, headerLine, firstCol})
 		}
-		return splitQuantumBody(chunks), nil
+		return splitQuantumBody(chunks)
 	}
 	if strings.TrimSpace(first) != "" {
 		done, err := consume(first)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if done {
 			cut := strings.LastIndex(first, "}")
 			if cut > 0 {
-				chunks = append(chunks, first[:cut])
+				chunks = append(chunks, quantumSource{first[:cut], headerLine, firstCol})
 			}
-			return splitQuantumBody(chunks), nil
+			return splitQuantumBody(chunks)
 		}
-		chunks = append(chunks, first)
+		chunks = append(chunks, quantumSource{first, headerLine, firstCol})
 	}
 	for *idx < len(lines) {
 		raw := lines[*idx]
@@ -204,32 +213,54 @@ func takeQuantumBody(lines []string, idx *int, first string, headerLine int) ([]
 		}
 		done, err := consume(raw)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if done {
 			cut := strings.LastIndex(raw, "}")
 			if cut > 0 {
-				chunks = append(chunks, raw[:cut])
+				chunks = append(chunks, quantumSource{raw[:cut], *idx, 1})
 			}
-			return splitQuantumBody(chunks), nil
+			return splitQuantumBody(chunks)
 		}
-		chunks = append(chunks, raw)
+		chunks = append(chunks, quantumSource{raw, *idx, 1})
 	}
-	return nil, fnSyntax(headerLine, 1, 2, "quantum fn is missing }", "Close the kernel body.")
+	return nil, nil, fnSyntax(headerLine, 1, 2, "quantum fn is missing }", "Close the kernel body.")
 }
 
-func splitQuantumBody(chunks []string) []string {
-	text := strings.Join(chunks, "\n")
+func splitQuantumBody(chunks []quantumSource) ([]string, []quantumSource, error) {
 	var lines []string
-	for _, line := range strings.Split(text, "\n") {
-		for _, part := range strings.Split(line, ";") {
-			part = strings.TrimSpace(part)
-			if part != "" {
-				lines = append(lines, part)
+	var sources []quantumSource
+	for _, chunk := range chunks {
+		column := chunk.column
+		for _, part := range strings.Split(chunk.text, ";") {
+			text := strings.TrimSpace(part)
+			if text != "" {
+				lead := len(part) - len(strings.TrimLeftFunc(part, unicode.IsSpace))
+				lines = append(lines, text)
+				sources = append(sources, quantumSource{text, chunk.line, column + lead})
 			}
+			column += len(part) + 1
 		}
 	}
-	return lines
+	return lines, sources, nil
+}
+
+// quantumCallee returns the token used by the lowering resolver, after modifiers.
+func quantumCallee(src quantumSource) (name string, col int) {
+	fields := strings.Fields(src.text)
+	mods, rest := splitQuantumMods(fields)
+	if len(rest) == 0 {
+		return "", 0
+	}
+	text := src.text
+	column := src.column
+	for i := 0; i < len(mods); i++ {
+		text = text[len(fields[i]):]
+		next := strings.TrimLeftFunc(text, unicode.IsSpace)
+		column += len(fields[i]) + len(text) - len(next)
+		text = next
+	}
+	return strings.TrimRight(rest[0], ","), column
 }
 
 type qbind struct {
@@ -290,6 +321,9 @@ func expandQuantumCall(fn *QuantumFn, args []string, qfns map[string]*QuantumFn,
 		insts, err := expandQuantumLine(raw, qfns, nextStack, binds, named, regs, line)
 		if err != nil {
 			return nil, err
+		}
+		if len(insts) > 65536-len(out) {
+			return nil, fmt.Errorf("quantum expansion resource limit exceeded")
 		}
 		out = append(out, insts...)
 	}

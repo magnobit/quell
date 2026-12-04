@@ -8,12 +8,13 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/magnobit/quell/compile"
 	"github.com/magnobit/quell/internal/config"
 	"github.com/magnobit/quell/log"
 	"github.com/spf13/cobra"
 )
 
-const version = "0.0.9"
+const version = compile.InTreeBinary
 
 func newRootCmd() *cobra.Command {
 	var logLevel string
@@ -43,6 +44,7 @@ func newRootCmd() *cobra.Command {
 	root.AddCommand(newGradientCmd())
 	root.AddCommand(newVQECmd())
 	root.AddCommand(newFmtCmd())
+	root.AddCommand(newInitCmd(), newCheckCmd(), newTestCmd(), newBuildCmd(), newProfileCmd())
 	root.AddCommand(newLSPCmd())
 	root.AddCommand(newPkgCmd())
 	root.AddCommand(newServeCmd())
@@ -51,14 +53,18 @@ func newRootCmd() *cobra.Command {
 	root.AddCommand(newEstimateCmd())
 	root.AddCommand(newBackendsCmd())
 	root.AddCommand(newCloudCmd())
-	root.AddCommand(&cobra.Command{
-		Use:   "version",
-		Short: "Print the quell version",
-		Args:  cobra.NoArgs,
-		Run: func(cmd *cobra.Command, args []string) {
-			fmt.Println("quell " + version)
-		},
-	})
+	root.AddCommand(newDevicesCmd())
+	root.AddCommand(newBenchCmd())
+	root.AddCommand(newSweepCmd())
+	root.AddCommand(newStage2Cmd())
+	root.AddCommand(newRegressionCmd())
+	root.AddCommand(newCapabilitiesCmd())
+	root.AddCommand(newPortableCmd())
+	root.AddCommand(newAssuranceCmd())
+	root.AddCommand(newInteropCmd())
+	root.AddCommand(newSDKCmd())
+	root.AddCommand(newQECCmd())
+	root.AddCommand(newVersionCmd())
 
 	return root
 }

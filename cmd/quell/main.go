@@ -2,10 +2,21 @@
 
 package main
 
-import "os"
+import (
+	"context"
+	"errors"
+	"os"
+	"os/signal"
+)
 
 func main() {
-	if err := newRootCmd().Execute(); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	if err := newRootCmd().ExecuteContext(ctx); err != nil {
+		var status commandExit
+		if errors.As(err, &status) {
+			os.Exit(status.code)
+		}
 		os.Exit(1)
 	}
 }

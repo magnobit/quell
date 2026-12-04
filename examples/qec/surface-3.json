@@ -1,0 +1,1 @@
+{"config":{"code":"rotated-surface","parameter":3,"initial":"zero","rounds":5,"shots":2,"seed":42,"decoder":"none","noise":{"model":"phenomenological-pauli-v1","x":0.01,"y":0.01,"z":0.01,"measurement":0.01}}}

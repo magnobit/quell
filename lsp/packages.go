@@ -89,7 +89,7 @@ func importTargets(docURI, text string) []string {
 	return targets
 }
 
-func packageDiagnostics(docURI, text string) []diagnostic {
+func packageDiagnostics(docURI, text string, read func(string) ([]byte, error)) []diagnostic {
 	docPath, err := uriToPath(docURI)
 	if err != nil {
 		return nil
@@ -140,7 +140,7 @@ func packageDiagnostics(docURI, text string) []diagnostic {
 			})
 			continue
 		}
-		body, err := os.ReadFile(target)
+		body, err := read(target)
 		if err != nil {
 			diags = append(diags, diagnostic{
 				Range: lineRange(i + 1), Severity: 1, Source: "quell",

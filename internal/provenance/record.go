@@ -26,6 +26,10 @@ type Record struct {
 	VerifyReport       string
 	ExperimentID       string
 	SweepGroup         string
+	// Seed is the simulator seed this record used. SeedGenerated is true
+	// when the caller asked for a random seed and one was chosen.
+	Seed          int64
+	SeedGenerated bool
 }
 
 // EngineLocal is the only engine this record may use for a fallback run.

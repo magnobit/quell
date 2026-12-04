@@ -27,8 +27,7 @@ func (st *fnState) inferArray(n *parser.ArrayExpr, types map[string]string, from
 		t, more := st.infer(el, types, from, line)
 		ds = append(ds, more...)
 		if t != "" && t != first {
-			col, end := el.Span()
-			ds = append(ds, diag(qerr.CodeArrayType, line, col, end, fmt.Sprintf("array element has type %s, expected %s", t, first), "Use one element type in an array literal."))
+			ds = append(ds, diagForExpr(qerr.CodeArrayType, line, el, fmt.Sprintf("array element has type %s, expected %s", t, first), "Use one element type in an array literal."))
 		}
 	}
 	if len(ds) > 0 {
@@ -44,24 +43,20 @@ func (st *fnState) inferIndex(n *parser.IndexExpr, types map[string]string, from
 	}
 	elem, ok := parser.ElemType(xt)
 	if !ok {
-		col, end := n.X.Span()
-		return "", []qerr.Diagnostic{diag(qerr.CodeArrayType, line, col, end, fmt.Sprintf("cannot index type %s", xt), "Index an array such as int[].")}
+		return "", []qerr.Diagnostic{diagForExpr(qerr.CodeArrayType, line, n.X, fmt.Sprintf("cannot index type %s", xt), "Index an array such as int[].")}
 	}
 	it, more := st.infer(n.Index, types, from, line)
 	ds = append(ds, more...)
 	if it != "" && it != parser.TypeInt {
-		col, end := n.Index.Span()
-		ds = append(ds, diag(qerr.CodeTypeMismatch, line, col, end, "array index must be int", "Use an int index."))
+		ds = append(ds, diagForExpr(qerr.CodeTypeMismatch, line, n.Index, "array index must be int", "Use an int index."))
 	}
 	if lit, ok := n.Index.(*parser.LiteralExpr); ok && lit.Type == parser.TypeInt {
 		if arr, ok := n.X.(*parser.ArrayExpr); ok && (lit.Int < 0 || int(lit.Int) >= len(arr.Elems)) {
-			col, end := n.Index.Span()
-			ds = append(ds, diag(qerr.CodeIndex, line, col, end, "index out of bounds", "Use an index from 0 through len(array)-1. Host for ranges are inclusive."))
+			ds = append(ds, diagForExpr(qerr.CodeIndex, line, n.Index, "index out of bounds", "Use an index from 0 through len(array)-1. Host for ranges are inclusive."))
 		}
 		if id, ok := n.X.(*parser.IdentExpr); ok {
 			if nlen, known := st.lengths[id.Name]; known && (lit.Int < 0 || int(lit.Int) >= nlen) {
-				col, end := n.Index.Span()
-				ds = append(ds, diag(qerr.CodeIndex, line, col, end, "index out of bounds", "Use an index from 0 through len(array)-1. Host for ranges are inclusive."))
+				ds = append(ds, diagForExpr(qerr.CodeIndex, line, n.Index, "index out of bounds", "Use an index from 0 through len(array)-1. Host for ranges are inclusive."))
 			}
 		}
 	}
@@ -138,8 +133,7 @@ func evalIndex(n *parser.IndexExpr, env *evalEnv, line int) (Value, []qerr.Diagn
 		return Value{}, ds
 	}
 	if idx.Type != parser.TypeInt || idx.Int < 0 || int(idx.Int) >= len(arr.Elems) {
-		col, end := n.Index.Span()
-		return Value{}, []qerr.Diagnostic{diag(qerr.CodeIndex, line, col, end, "index out of bounds", "Use an index from 0 through len(array)-1.")}
+		return Value{}, []qerr.Diagnostic{diagForExpr(qerr.CodeIndex, line, n.Index, "index out of bounds", "Use an index from 0 through len(array)-1.")}
 	}
 	return arr.Elems[idx.Int], nil
 }

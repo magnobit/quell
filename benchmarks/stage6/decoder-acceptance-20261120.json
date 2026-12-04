@@ -1,0 +1,1576 @@
+{
+  "schema": "quell-stage6-decoder-acceptance-v1",
+  "raw_evidence": "%TEMP%\\quell-stage6-de-20261120",
+  "tests": {
+    "core-unit-final": {
+      "run": 1043,
+      "output": 2294,
+      "pass": 1041,
+      "skip": 2
+    },
+    "core-race-final": {
+      "run": 1043,
+      "output": 2294,
+      "pass": 1041,
+      "skip": 2
+    },
+    "wrapper-unit": {
+      "run": 1,
+      "output": 2,
+      "pass": 1
+    },
+    "wrapper-race": {
+      "run": 1,
+      "output": 2,
+      "pass": 1
+    }
+  },
+  "frontend": {
+    "success": true,
+    "numPassedTests": 74,
+    "numFailedTests": 0,
+    "files": 26
+  },
+  "cli_cases": 19,
+  "experiments": [
+    {
+      "request": {
+        "action": "run",
+        "config": {
+          "code": "repetition",
+          "parameter": 3,
+          "decoder": "repetition-reference-v1",
+          "rounds": 3,
+          "shots": 8,
+          "seed": 42
+        }
+      },
+      "output_hash": "sha256:9f1d746c5d6d53e43ad5a3bd1e2c1eecb4a8a5698c8ba52f50df1e7e8f917365",
+      "statistics": {
+        "status": "TESTED_WITH_TOLERANCE",
+        "sampling_budget": {
+          "status": "TESTED_WITH_TOLERANCE",
+          "sampling_radius": 0.48016139565996035,
+          "finite_difference_bound": 0,
+          "total_conditional_bound": 0.48016139565996035,
+          "kind": "conditional-bound-with-statistical-confidence",
+          "assumptions": [
+            "IID bounded samples, no autocorrelation; fixed observable/outcome score chosen before sampling",
+            "caller-supplied derivative, numerical, approximation and noise bounds are assumptions, not established by Quell",
+            "applied to a centered Bernoulli failure indicator I-.5; unknown trial identification bounds remain separate"
+          ]
+        },
+        "trials": 8,
+        "successes": 8,
+        "detected_failures": 0,
+        "logical_failures": 0,
+        "unestablished": 0,
+        "total_failure": {
+          "trials": 8,
+          "known_failures": 0,
+          "unknown": 0,
+          "rate": 0,
+          "rate_lower": 0,
+          "rate_upper": 0,
+          "confidence": 0.95,
+          "lower": 0,
+          "upper": 0.32440756488388023,
+          "method": "nominal 95% Wilson score interval; approximate binomial coverage; unknown trials conservatively span failed/not-failed"
+        },
+        "logical_x": {
+          "trials": 8,
+          "known_failures": 0,
+          "unknown": 0,
+          "rate": 0,
+          "rate_lower": 0,
+          "rate_upper": 0,
+          "confidence": 0.95,
+          "lower": 0,
+          "upper": 0.32440756488388023,
+          "method": "nominal 95% Wilson score interval; approximate binomial coverage; unknown trials conservatively span failed/not-failed"
+        },
+        "logical_z": {
+          "trials": 8,
+          "known_failures": 0,
+          "unknown": 0,
+          "rate": 0,
+          "rate_lower": 0,
+          "rate_upper": 0,
+          "confidence": 0.95,
+          "lower": 0,
+          "upper": 0.32440756488388023,
+          "method": "nominal 95% Wilson score interval; approximate binomial coverage; unknown trials conservatively span failed/not-failed"
+        },
+        "assumptions": [
+          "independent Monte Carlo trials conditional on the declared IID phenomenological channel and any fixed injected-fault scenario",
+          "perfect extra final syndrome readout and known initial code syndrome; not a circuit-level threshold or hardware claim",
+          "logical failure is evaluated after actual correction using hidden ground truth only in the evaluator",
+          "all trials are retained; bounded/unreachable decoder cases stay unknown and are not discarded from denominators",
+          "Wilson score coverage is nominal/approximate, not an exact finite-sample coverage guarantee"
+        ]
+      },
+      "decoder_metrics": {
+        "calls": 8,
+        "elapsed_ns": 1029700,
+        "process_total_alloc_delta_bytes": 44416,
+        "scope": "sum of decoder wallclock/process TotalAlloc deltas, not exclusive peak RSS; excludes post-run evaluation"
+      }
+    },
+    {
+      "request": {
+        "action": "run",
+        "config": {
+          "code": "repetition",
+          "parameter": 3,
+          "decoder": "repetition-reference-v1",
+          "rounds": 3,
+          "shots": 256,
+          "seed": 42,
+          "noise": {
+            "x": 0.03,
+            "measurement": 0.01
+          }
+        }
+      },
+      "output_hash": "sha256:4992e75c017959015dbd8a706be855e9d23e4ced401bef82993d572b9d092802",
+      "statistics": {
+        "status": "TESTED_WITH_TOLERANCE",
+        "sampling_budget": {
+          "status": "TESTED_WITH_TOLERANCE",
+          "sampling_radius": 0.08488134473378872,
+          "finite_difference_bound": 0,
+          "total_conditional_bound": 0.08488134473378872,
+          "kind": "conditional-bound-with-statistical-confidence",
+          "assumptions": [
+            "IID bounded samples, no autocorrelation; fixed observable/outcome score chosen before sampling",
+            "caller-supplied derivative, numerical, approximation and noise bounds are assumptions, not established by Quell",
+            "applied to a centered Bernoulli failure indicator I-.5; unknown trial identification bounds remain separate"
+          ]
+        },
+        "trials": 256,
+        "successes": 252,
+        "detected_failures": 0,
+        "logical_failures": 4,
+        "unestablished": 0,
+        "total_failure": {
+          "trials": 256,
+          "known_failures": 4,
+          "unknown": 0,
+          "rate": 0.015625,
+          "rate_lower": 0.015625,
+          "rate_upper": 0.015625,
+          "confidence": 0.95,
+          "lower": 0.006092598203366294,
+          "upper": 0.039479262709196654,
+          "method": "nominal 95% Wilson score interval; approximate binomial coverage; unknown trials conservatively span failed/not-failed"
+        },
+        "logical_x": {
+          "trials": 256,
+          "known_failures": 4,
+          "unknown": 0,
+          "rate": 0.015625,
+          "rate_lower": 0.015625,
+          "rate_upper": 0.015625,
+          "confidence": 0.95,
+          "lower": 0.006092598203366294,
+          "upper": 0.039479262709196654,
+          "method": "nominal 95% Wilson score interval; approximate binomial coverage; unknown trials conservatively span failed/not-failed"
+        },
+        "logical_z": {
+          "trials": 256,
+          "known_failures": 0,
+          "unknown": 0,
+          "rate": 0,
+          "rate_lower": 0,
+          "rate_upper": 0,
+          "confidence": 0.95,
+          "lower": 0,
+          "upper": 0.01478385642587143,
+          "method": "nominal 95% Wilson score interval; approximate binomial coverage; unknown trials conservatively span failed/not-failed"
+        },
+        "assumptions": [
+          "independent Monte Carlo trials conditional on the declared IID phenomenological channel and any fixed injected-fault scenario",
+          "perfect extra final syndrome readout and known initial code syndrome; not a circuit-level threshold or hardware claim",
+          "logical failure is evaluated after actual correction using hidden ground truth only in the evaluator",
+          "all trials are retained; bounded/unreachable decoder cases stay unknown and are not discarded from denominators",
+          "Wilson score coverage is nominal/approximate, not an exact finite-sample coverage guarantee"
+        ]
+      },
+      "decoder_metrics": {
+        "calls": 256,
+        "elapsed_ns": 22251900,
+        "process_total_alloc_delta_bytes": 1081888,
+        "scope": "sum of decoder wallclock/process TotalAlloc deltas, not exclusive peak RSS; excludes post-run evaluation"
+      }
+    },
+    {
+      "request": {
+        "action": "run",
+        "config": {
+          "code": "repetition",
+          "parameter": 3,
+          "decoder": "repetition-reference-v1",
+          "rounds": 3,
+          "shots": 256,
+          "seed": 42,
+          "noise": {
+            "x": 0.03,
+            "measurement": 0.01
+          }
+        }
+      },
+      "output_hash": "sha256:4992e75c017959015dbd8a706be855e9d23e4ced401bef82993d572b9d092802",
+      "statistics": {
+        "status": "TESTED_WITH_TOLERANCE",
+        "sampling_budget": {
+          "status": "TESTED_WITH_TOLERANCE",
+          "sampling_radius": 0.08488134473378872,
+          "finite_difference_bound": 0,
+          "total_conditional_bound": 0.08488134473378872,
+          "kind": "conditional-bound-with-statistical-confidence",
+          "assumptions": [
+            "IID bounded samples, no autocorrelation; fixed observable/outcome score chosen before sampling",
+            "caller-supplied derivative, numerical, approximation and noise bounds are assumptions, not established by Quell",
+            "applied to a centered Bernoulli failure indicator I-.5; unknown trial identification bounds remain separate"
+          ]
+        },
+        "trials": 256,
+        "successes": 252,
+        "detected_failures": 0,
+        "logical_failures": 4,
+        "unestablished": 0,
+        "total_failure": {
+          "trials": 256,
+          "known_failures": 4,
+          "unknown": 0,
+          "rate": 0.015625,
+          "rate_lower": 0.015625,
+          "rate_upper": 0.015625,
+          "confidence": 0.95,
+          "lower": 0.006092598203366294,
+          "upper": 0.039479262709196654,
+          "method": "nominal 95% Wilson score interval; approximate binomial coverage; unknown trials conservatively span failed/not-failed"
+        },
+        "logical_x": {
+          "trials": 256,
+          "known_failures": 4,
+          "unknown": 0,
+          "rate": 0.015625,
+          "rate_lower": 0.015625,
+          "rate_upper": 0.015625,
+          "confidence": 0.95,
+          "lower": 0.006092598203366294,
+          "upper": 0.039479262709196654,
+          "method": "nominal 95% Wilson score interval; approximate binomial coverage; unknown trials conservatively span failed/not-failed"
+        },
+        "logical_z": {
+          "trials": 256,
+          "known_failures": 0,
+          "unknown": 0,
+          "rate": 0,
+          "rate_lower": 0,
+          "rate_upper": 0,
+          "confidence": 0.95,
+          "lower": 0,
+          "upper": 0.01478385642587143,
+          "method": "nominal 95% Wilson score interval; approximate binomial coverage; unknown trials conservatively span failed/not-failed"
+        },
+        "assumptions": [
+          "independent Monte Carlo trials conditional on the declared IID phenomenological channel and any fixed injected-fault scenario",
+          "perfect extra final syndrome readout and known initial code syndrome; not a circuit-level threshold or hardware claim",
+          "logical failure is evaluated after actual correction using hidden ground truth only in the evaluator",
+          "all trials are retained; bounded/unreachable decoder cases stay unknown and are not discarded from denominators",
+          "Wilson score coverage is nominal/approximate, not an exact finite-sample coverage guarantee"
+        ]
+      },
+      "decoder_metrics": {
+        "calls": 256,
+        "elapsed_ns": 31371200,
+        "process_total_alloc_delta_bytes": 1081728,
+        "scope": "sum of decoder wallclock/process TotalAlloc deltas, not exclusive peak RSS; excludes post-run evaluation"
+      }
+    },
+    {
+      "request": {
+        "action": "run",
+        "config": {
+          "code": "repetition",
+          "parameter": 5,
+          "decoder": "repetition-mwpm-v1",
+          "rounds": 3,
+          "shots": 8,
+          "seed": 42
+        }
+      },
+      "output_hash": "sha256:ea1b0c51070444ce766d9e9efde6e32b7a1a882dbf1c4632dd2ec4d25ad9f349",
+      "statistics": {
+        "status": "TESTED_WITH_TOLERANCE",
+        "sampling_budget": {
+          "status": "TESTED_WITH_TOLERANCE",
+          "sampling_radius": 0.48016139565996035,
+          "finite_difference_bound": 0,
+          "total_conditional_bound": 0.48016139565996035,
+          "kind": "conditional-bound-with-statistical-confidence",
+          "assumptions": [
+            "IID bounded samples, no autocorrelation; fixed observable/outcome score chosen before sampling",
+            "caller-supplied derivative, numerical, approximation and noise bounds are assumptions, not established by Quell",
+            "applied to a centered Bernoulli failure indicator I-.5; unknown trial identification bounds remain separate"
+          ]
+        },
+        "trials": 8,
+        "successes": 8,
+        "detected_failures": 0,
+        "logical_failures": 0,
+        "unestablished": 0,
+        "total_failure": {
+          "trials": 8,
+          "known_failures": 0,
+          "unknown": 0,
+          "rate": 0,
+          "rate_lower": 0,
+          "rate_upper": 0,
+          "confidence": 0.95,
+          "lower": 0,
+          "upper": 0.32440756488388023,
+          "method": "nominal 95% Wilson score interval; approximate binomial coverage; unknown trials conservatively span failed/not-failed"
+        },
+        "logical_x": {
+          "trials": 8,
+          "known_failures": 0,
+          "unknown": 0,
+          "rate": 0,
+          "rate_lower": 0,
+          "rate_upper": 0,
+          "confidence": 0.95,
+          "lower": 0,
+          "upper": 0.32440756488388023,
+          "method": "nominal 95% Wilson score interval; approximate binomial coverage; unknown trials conservatively span failed/not-failed"
+        },
+        "logical_z": {
+          "trials": 8,
+          "known_failures": 0,
+          "unknown": 0,
+          "rate": 0,
+          "rate_lower": 0,
+          "rate_upper": 0,
+          "confidence": 0.95,
+          "lower": 0,
+          "upper": 0.32440756488388023,
+          "method": "nominal 95% Wilson score interval; approximate binomial coverage; unknown trials conservatively span failed/not-failed"
+        },
+        "assumptions": [
+          "independent Monte Carlo trials conditional on the declared IID phenomenological channel and any fixed injected-fault scenario",
+          "perfect extra final syndrome readout and known initial code syndrome; not a circuit-level threshold or hardware claim",
+          "logical failure is evaluated after actual correction using hidden ground truth only in the evaluator",
+          "all trials are retained; bounded/unreachable decoder cases stay unknown and are not discarded from denominators",
+          "Wilson score coverage is nominal/approximate, not an exact finite-sample coverage guarantee"
+        ]
+      },
+      "decoder_metrics": {
+        "calls": 8,
+        "elapsed_ns": 520800,
+        "process_total_alloc_delta_bytes": 75712,
+        "scope": "sum of decoder wallclock/process TotalAlloc deltas, not exclusive peak RSS; excludes post-run evaluation"
+      }
+    },
+    {
+      "request": {
+        "action": "run",
+        "config": {
+          "code": "repetition",
+          "parameter": 5,
+          "decoder": "repetition-mwpm-v1",
+          "rounds": 3,
+          "shots": 256,
+          "seed": 42,
+          "noise": {
+            "x": 0.03,
+            "measurement": 0.01
+          }
+        }
+      },
+      "output_hash": "sha256:56f07f68f4f6abc7900c0b7272f197da25dfb61829dd22fcef9ec702d4af1fac",
+      "statistics": {
+        "status": "TESTED_WITH_TOLERANCE",
+        "sampling_budget": {
+          "status": "TESTED_WITH_TOLERANCE",
+          "sampling_radius": 0.08488134473378872,
+          "finite_difference_bound": 0,
+          "total_conditional_bound": 0.08488134473378872,
+          "kind": "conditional-bound-with-statistical-confidence",
+          "assumptions": [
+            "IID bounded samples, no autocorrelation; fixed observable/outcome score chosen before sampling",
+            "caller-supplied derivative, numerical, approximation and noise bounds are assumptions, not established by Quell",
+            "applied to a centered Bernoulli failure indicator I-.5; unknown trial identification bounds remain separate"
+          ]
+        },
+        "trials": 256,
+        "successes": 255,
+        "detected_failures": 0,
+        "logical_failures": 1,
+        "unestablished": 0,
+        "total_failure": {
+          "trials": 256,
+          "known_failures": 1,
+          "unknown": 0,
+          "rate": 0.00390625,
+          "rate_lower": 0.00390625,
+          "rate_upper": 0.00390625,
+          "confidence": 0.95,
+          "lower": 0.0006898821669617927,
+          "upper": 0.021790975380582514,
+          "method": "nominal 95% Wilson score interval; approximate binomial coverage; unknown trials conservatively span failed/not-failed"
+        },
+        "logical_x": {
+          "trials": 256,
+          "known_failures": 1,
+          "unknown": 0,
+          "rate": 0.00390625,
+          "rate_lower": 0.00390625,
+          "rate_upper": 0.00390625,
+          "confidence": 0.95,
+          "lower": 0.0006898821669617927,
+          "upper": 0.021790975380582514,
+          "method": "nominal 95% Wilson score interval; approximate binomial coverage; unknown trials conservatively span failed/not-failed"
+        },
+        "logical_z": {
+          "trials": 256,
+          "known_failures": 0,
+          "unknown": 0,
+          "rate": 0,
+          "rate_lower": 0,
+          "rate_upper": 0,
+          "confidence": 0.95,
+          "lower": 0,
+          "upper": 0.01478385642587143,
+          "method": "nominal 95% Wilson score interval; approximate binomial coverage; unknown trials conservatively span failed/not-failed"
+        },
+        "assumptions": [
+          "independent Monte Carlo trials conditional on the declared IID phenomenological channel and any fixed injected-fault scenario",
+          "perfect extra final syndrome readout and known initial code syndrome; not a circuit-level threshold or hardware claim",
+          "logical failure is evaluated after actual correction using hidden ground truth only in the evaluator",
+          "all trials are retained; bounded/unreachable decoder cases stay unknown and are not discarded from denominators",
+          "Wilson score coverage is nominal/approximate, not an exact finite-sample coverage guarantee"
+        ]
+      },
+      "decoder_metrics": {
+        "calls": 256,
+        "elapsed_ns": 26764100,
+        "process_total_alloc_delta_bytes": 3956800,
+        "scope": "sum of decoder wallclock/process TotalAlloc deltas, not exclusive peak RSS; excludes post-run evaluation"
+      }
+    },
+    {
+      "request": {
+        "action": "run",
+        "config": {
+          "code": "repetition",
+          "parameter": 5,
+          "decoder": "repetition-mwpm-v1",
+          "rounds": 3,
+          "shots": 256,
+          "seed": 42,
+          "noise": {
+            "x": 0.03,
+            "measurement": 0.01
+          }
+        }
+      },
+      "output_hash": "sha256:56f07f68f4f6abc7900c0b7272f197da25dfb61829dd22fcef9ec702d4af1fac",
+      "statistics": {
+        "status": "TESTED_WITH_TOLERANCE",
+        "sampling_budget": {
+          "status": "TESTED_WITH_TOLERANCE",
+          "sampling_radius": 0.08488134473378872,
+          "finite_difference_bound": 0,
+          "total_conditional_bound": 0.08488134473378872,
+          "kind": "conditional-bound-with-statistical-confidence",
+          "assumptions": [
+            "IID bounded samples, no autocorrelation; fixed observable/outcome score chosen before sampling",
+            "caller-supplied derivative, numerical, approximation and noise bounds are assumptions, not established by Quell",
+            "applied to a centered Bernoulli failure indicator I-.5; unknown trial identification bounds remain separate"
+          ]
+        },
+        "trials": 256,
+        "successes": 255,
+        "detected_failures": 0,
+        "logical_failures": 1,
+        "unestablished": 0,
+        "total_failure": {
+          "trials": 256,
+          "known_failures": 1,
+          "unknown": 0,
+          "rate": 0.00390625,
+          "rate_lower": 0.00390625,
+          "rate_upper": 0.00390625,
+          "confidence": 0.95,
+          "lower": 0.0006898821669617927,
+          "upper": 0.021790975380582514,
+          "method": "nominal 95% Wilson score interval; approximate binomial coverage; unknown trials conservatively span failed/not-failed"
+        },
+        "logical_x": {
+          "trials": 256,
+          "known_failures": 1,
+          "unknown": 0,
+          "rate": 0.00390625,
+          "rate_lower": 0.00390625,
+          "rate_upper": 0.00390625,
+          "confidence": 0.95,
+          "lower": 0.0006898821669617927,
+          "upper": 0.021790975380582514,
+          "method": "nominal 95% Wilson score interval; approximate binomial coverage; unknown trials conservatively span failed/not-failed"
+        },
+        "logical_z": {
+          "trials": 256,
+          "known_failures": 0,
+          "unknown": 0,
+          "rate": 0,
+          "rate_lower": 0,
+          "rate_upper": 0,
+          "confidence": 0.95,
+          "lower": 0,
+          "upper": 0.01478385642587143,
+          "method": "nominal 95% Wilson score interval; approximate binomial coverage; unknown trials conservatively span failed/not-failed"
+        },
+        "assumptions": [
+          "independent Monte Carlo trials conditional on the declared IID phenomenological channel and any fixed injected-fault scenario",
+          "perfect extra final syndrome readout and known initial code syndrome; not a circuit-level threshold or hardware claim",
+          "logical failure is evaluated after actual correction using hidden ground truth only in the evaluator",
+          "all trials are retained; bounded/unreachable decoder cases stay unknown and are not discarded from denominators",
+          "Wilson score coverage is nominal/approximate, not an exact finite-sample coverage guarantee"
+        ]
+      },
+      "decoder_metrics": {
+        "calls": 256,
+        "elapsed_ns": 24791600,
+        "process_total_alloc_delta_bytes": 3965728,
+        "scope": "sum of decoder wallclock/process TotalAlloc deltas, not exclusive peak RSS; excludes post-run evaluation"
+      }
+    },
+    {
+      "request": {
+        "action": "run",
+        "config": {
+          "code": "rotated-surface",
+          "parameter": 3,
+          "decoder": "surface-mwpm-v1",
+          "rounds": 3,
+          "shots": 8,
+          "seed": 42
+        }
+      },
+      "output_hash": "sha256:28b9fcfc91d0026a1c9b64757e09256644a052f88e7424bd9fbb8f4bf18bcee3",
+      "statistics": {
+        "status": "TESTED_WITH_TOLERANCE",
+        "sampling_budget": {
+          "status": "TESTED_WITH_TOLERANCE",
+          "sampling_radius": 0.48016139565996035,
+          "finite_difference_bound": 0,
+          "total_conditional_bound": 0.48016139565996035,
+          "kind": "conditional-bound-with-statistical-confidence",
+          "assumptions": [
+            "IID bounded samples, no autocorrelation; fixed observable/outcome score chosen before sampling",
+            "caller-supplied derivative, numerical, approximation and noise bounds are assumptions, not established by Quell",
+            "applied to a centered Bernoulli failure indicator I-.5; unknown trial identification bounds remain separate"
+          ]
+        },
+        "trials": 8,
+        "successes": 8,
+        "detected_failures": 0,
+        "logical_failures": 0,
+        "unestablished": 0,
+        "total_failure": {
+          "trials": 8,
+          "known_failures": 0,
+          "unknown": 0,
+          "rate": 0,
+          "rate_lower": 0,
+          "rate_upper": 0,
+          "confidence": 0.95,
+          "lower": 0,
+          "upper": 0.32440756488388023,
+          "method": "nominal 95% Wilson score interval; approximate binomial coverage; unknown trials conservatively span failed/not-failed"
+        },
+        "logical_x": {
+          "trials": 8,
+          "known_failures": 0,
+          "unknown": 0,
+          "rate": 0,
+          "rate_lower": 0,
+          "rate_upper": 0,
+          "confidence": 0.95,
+          "lower": 0,
+          "upper": 0.32440756488388023,
+          "method": "nominal 95% Wilson score interval; approximate binomial coverage; unknown trials conservatively span failed/not-failed"
+        },
+        "logical_z": {
+          "trials": 8,
+          "known_failures": 0,
+          "unknown": 0,
+          "rate": 0,
+          "rate_lower": 0,
+          "rate_upper": 0,
+          "confidence": 0.95,
+          "lower": 0,
+          "upper": 0.32440756488388023,
+          "method": "nominal 95% Wilson score interval; approximate binomial coverage; unknown trials conservatively span failed/not-failed"
+        },
+        "assumptions": [
+          "independent Monte Carlo trials conditional on the declared IID phenomenological channel and any fixed injected-fault scenario",
+          "perfect extra final syndrome readout and known initial code syndrome; not a circuit-level threshold or hardware claim",
+          "logical failure is evaluated after actual correction using hidden ground truth only in the evaluator",
+          "all trials are retained; bounded/unreachable decoder cases stay unknown and are not discarded from denominators",
+          "Wilson score coverage is nominal/approximate, not an exact finite-sample coverage guarantee"
+        ]
+      },
+      "decoder_metrics": {
+        "calls": 8,
+        "elapsed_ns": 2807000,
+        "process_total_alloc_delta_bytes": 145472,
+        "scope": "sum of decoder wallclock/process TotalAlloc deltas, not exclusive peak RSS; excludes post-run evaluation"
+      }
+    },
+    {
+      "request": {
+        "action": "run",
+        "config": {
+          "code": "rotated-surface",
+          "parameter": 3,
+          "decoder": "surface-mwpm-v1",
+          "rounds": 3,
+          "shots": 256,
+          "seed": 42,
+          "noise": {
+            "x": 0.03,
+            "measurement": 0.01,
+            "y": 0.01,
+            "z": 0.01
+          }
+        }
+      },
+      "output_hash": "sha256:2536f752128ebd6b4dceb07b4b4050b132716abd08680e164eb180df4a783f89",
+      "statistics": {
+        "status": "TESTED_WITH_TOLERANCE",
+        "sampling_budget": {
+          "status": "TESTED_WITH_TOLERANCE",
+          "sampling_radius": 0.08488134473378872,
+          "finite_difference_bound": 0,
+          "total_conditional_bound": 0.08488134473378872,
+          "kind": "conditional-bound-with-statistical-confidence",
+          "assumptions": [
+            "IID bounded samples, no autocorrelation; fixed observable/outcome score chosen before sampling",
+            "caller-supplied derivative, numerical, approximation and noise bounds are assumptions, not established by Quell",
+            "applied to a centered Bernoulli failure indicator I-.5; unknown trial identification bounds remain separate"
+          ]
+        },
+        "trials": 256,
+        "successes": 231,
+        "detected_failures": 0,
+        "logical_failures": 25,
+        "unestablished": 0,
+        "total_failure": {
+          "trials": 256,
+          "known_failures": 25,
+          "unknown": 0,
+          "rate": 0.09765625,
+          "rate_lower": 0.09765625,
+          "rate_upper": 0.09765625,
+          "confidence": 0.95,
+          "lower": 0.06702402222215342,
+          "upper": 0.14018486224554,
+          "method": "nominal 95% Wilson score interval; approximate binomial coverage; unknown trials conservatively span failed/not-failed"
+        },
+        "logical_x": {
+          "trials": 256,
+          "known_failures": 18,
+          "unknown": 0,
+          "rate": 0.0703125,
+          "rate_lower": 0.0703125,
+          "rate_upper": 0.0703125,
+          "confidence": 0.95,
+          "lower": 0.04493554746197091,
+          "upper": 0.10839432915401236,
+          "method": "nominal 95% Wilson score interval; approximate binomial coverage; unknown trials conservatively span failed/not-failed"
+        },
+        "logical_z": {
+          "trials": 256,
+          "known_failures": 7,
+          "unknown": 0,
+          "rate": 0.02734375,
+          "rate_lower": 0.02734375,
+          "rate_upper": 0.02734375,
+          "confidence": 0.95,
+          "lower": 0.013307156355121155,
+          "upper": 0.05535570792246043,
+          "method": "nominal 95% Wilson score interval; approximate binomial coverage; unknown trials conservatively span failed/not-failed"
+        },
+        "assumptions": [
+          "independent Monte Carlo trials conditional on the declared IID phenomenological channel and any fixed injected-fault scenario",
+          "perfect extra final syndrome readout and known initial code syndrome; not a circuit-level threshold or hardware claim",
+          "logical failure is evaluated after actual correction using hidden ground truth only in the evaluator",
+          "all trials are retained; bounded/unreachable decoder cases stay unknown and are not discarded from denominators",
+          "Wilson score coverage is nominal/approximate, not an exact finite-sample coverage guarantee"
+        ]
+      },
+      "decoder_metrics": {
+        "calls": 256,
+        "elapsed_ns": 57050200,
+        "process_total_alloc_delta_bytes": 11183640,
+        "scope": "sum of decoder wallclock/process TotalAlloc deltas, not exclusive peak RSS; excludes post-run evaluation"
+      }
+    },
+    {
+      "request": {
+        "action": "run",
+        "config": {
+          "code": "rotated-surface",
+          "parameter": 3,
+          "decoder": "surface-mwpm-v1",
+          "rounds": 3,
+          "shots": 256,
+          "seed": 42,
+          "noise": {
+            "x": 0.03,
+            "measurement": 0.01,
+            "y": 0.01,
+            "z": 0.01
+          }
+        }
+      },
+      "output_hash": "sha256:2536f752128ebd6b4dceb07b4b4050b132716abd08680e164eb180df4a783f89",
+      "statistics": {
+        "status": "TESTED_WITH_TOLERANCE",
+        "sampling_budget": {
+          "status": "TESTED_WITH_TOLERANCE",
+          "sampling_radius": 0.08488134473378872,
+          "finite_difference_bound": 0,
+          "total_conditional_bound": 0.08488134473378872,
+          "kind": "conditional-bound-with-statistical-confidence",
+          "assumptions": [
+            "IID bounded samples, no autocorrelation; fixed observable/outcome score chosen before sampling",
+            "caller-supplied derivative, numerical, approximation and noise bounds are assumptions, not established by Quell",
+            "applied to a centered Bernoulli failure indicator I-.5; unknown trial identification bounds remain separate"
+          ]
+        },
+        "trials": 256,
+        "successes": 231,
+        "detected_failures": 0,
+        "logical_failures": 25,
+        "unestablished": 0,
+        "total_failure": {
+          "trials": 256,
+          "known_failures": 25,
+          "unknown": 0,
+          "rate": 0.09765625,
+          "rate_lower": 0.09765625,
+          "rate_upper": 0.09765625,
+          "confidence": 0.95,
+          "lower": 0.06702402222215342,
+          "upper": 0.14018486224554,
+          "method": "nominal 95% Wilson score interval; approximate binomial coverage; unknown trials conservatively span failed/not-failed"
+        },
+        "logical_x": {
+          "trials": 256,
+          "known_failures": 18,
+          "unknown": 0,
+          "rate": 0.0703125,
+          "rate_lower": 0.0703125,
+          "rate_upper": 0.0703125,
+          "confidence": 0.95,
+          "lower": 0.04493554746197091,
+          "upper": 0.10839432915401236,
+          "method": "nominal 95% Wilson score interval; approximate binomial coverage; unknown trials conservatively span failed/not-failed"
+        },
+        "logical_z": {
+          "trials": 256,
+          "known_failures": 7,
+          "unknown": 0,
+          "rate": 0.02734375,
+          "rate_lower": 0.02734375,
+          "rate_upper": 0.02734375,
+          "confidence": 0.95,
+          "lower": 0.013307156355121155,
+          "upper": 0.05535570792246043,
+          "method": "nominal 95% Wilson score interval; approximate binomial coverage; unknown trials conservatively span failed/not-failed"
+        },
+        "assumptions": [
+          "independent Monte Carlo trials conditional on the declared IID phenomenological channel and any fixed injected-fault scenario",
+          "perfect extra final syndrome readout and known initial code syndrome; not a circuit-level threshold or hardware claim",
+          "logical failure is evaluated after actual correction using hidden ground truth only in the evaluator",
+          "all trials are retained; bounded/unreachable decoder cases stay unknown and are not discarded from denominators",
+          "Wilson score coverage is nominal/approximate, not an exact finite-sample coverage guarantee"
+        ]
+      },
+      "decoder_metrics": {
+        "calls": 256,
+        "elapsed_ns": 54762800,
+        "process_total_alloc_delta_bytes": 11184232,
+        "scope": "sum of decoder wallclock/process TotalAlloc deltas, not exclusive peak RSS; excludes post-run evaluation"
+      }
+    },
+    {
+      "request": {
+        "action": "run",
+        "config": {
+          "code": "rotated-surface",
+          "parameter": 5,
+          "decoder": "surface-mwpm-v1",
+          "rounds": 3,
+          "shots": 8,
+          "seed": 42
+        }
+      },
+      "output_hash": "sha256:8a2ddbfbb7ecb0d55e5d15b477c519a46104e6efacb89feb6076e3f6f0bd1a22",
+      "statistics": {
+        "status": "TESTED_WITH_TOLERANCE",
+        "sampling_budget": {
+          "status": "TESTED_WITH_TOLERANCE",
+          "sampling_radius": 0.48016139565996035,
+          "finite_difference_bound": 0,
+          "total_conditional_bound": 0.48016139565996035,
+          "kind": "conditional-bound-with-statistical-confidence",
+          "assumptions": [
+            "IID bounded samples, no autocorrelation; fixed observable/outcome score chosen before sampling",
+            "caller-supplied derivative, numerical, approximation and noise bounds are assumptions, not established by Quell",
+            "applied to a centered Bernoulli failure indicator I-.5; unknown trial identification bounds remain separate"
+          ]
+        },
+        "trials": 8,
+        "successes": 8,
+        "detected_failures": 0,
+        "logical_failures": 0,
+        "unestablished": 0,
+        "total_failure": {
+          "trials": 8,
+          "known_failures": 0,
+          "unknown": 0,
+          "rate": 0,
+          "rate_lower": 0,
+          "rate_upper": 0,
+          "confidence": 0.95,
+          "lower": 0,
+          "upper": 0.32440756488388023,
+          "method": "nominal 95% Wilson score interval; approximate binomial coverage; unknown trials conservatively span failed/not-failed"
+        },
+        "logical_x": {
+          "trials": 8,
+          "known_failures": 0,
+          "unknown": 0,
+          "rate": 0,
+          "rate_lower": 0,
+          "rate_upper": 0,
+          "confidence": 0.95,
+          "lower": 0,
+          "upper": 0.32440756488388023,
+          "method": "nominal 95% Wilson score interval; approximate binomial coverage; unknown trials conservatively span failed/not-failed"
+        },
+        "logical_z": {
+          "trials": 8,
+          "known_failures": 0,
+          "unknown": 0,
+          "rate": 0,
+          "rate_lower": 0,
+          "rate_upper": 0,
+          "confidence": 0.95,
+          "lower": 0,
+          "upper": 0.32440756488388023,
+          "method": "nominal 95% Wilson score interval; approximate binomial coverage; unknown trials conservatively span failed/not-failed"
+        },
+        "assumptions": [
+          "independent Monte Carlo trials conditional on the declared IID phenomenological channel and any fixed injected-fault scenario",
+          "perfect extra final syndrome readout and known initial code syndrome; not a circuit-level threshold or hardware claim",
+          "logical failure is evaluated after actual correction using hidden ground truth only in the evaluator",
+          "all trials are retained; bounded/unreachable decoder cases stay unknown and are not discarded from denominators",
+          "Wilson score coverage is nominal/approximate, not an exact finite-sample coverage guarantee"
+        ]
+      },
+      "decoder_metrics": {
+        "calls": 8,
+        "elapsed_ns": 9262500,
+        "process_total_alloc_delta_bytes": 365696,
+        "scope": "sum of decoder wallclock/process TotalAlloc deltas, not exclusive peak RSS; excludes post-run evaluation"
+      }
+    },
+    {
+      "request": {
+        "action": "run",
+        "config": {
+          "code": "rotated-surface",
+          "parameter": 5,
+          "decoder": "surface-mwpm-v1",
+          "rounds": 3,
+          "shots": 256,
+          "seed": 42,
+          "noise": {
+            "x": 0.03,
+            "measurement": 0.01,
+            "y": 0.01,
+            "z": 0.01
+          }
+        }
+      },
+      "output_hash": "sha256:2436985920d9f56369bbb555209a72862323e72369fdaf6a6c09637f2697d4f5",
+      "statistics": {
+        "status": "TESTED_WITH_TOLERANCE",
+        "sampling_budget": {
+          "status": "TESTED_WITH_TOLERANCE",
+          "sampling_radius": 0.08488134473378872,
+          "finite_difference_bound": 0,
+          "total_conditional_bound": 0.08488134473378872,
+          "kind": "conditional-bound-with-statistical-confidence",
+          "assumptions": [
+            "IID bounded samples, no autocorrelation; fixed observable/outcome score chosen before sampling",
+            "caller-supplied derivative, numerical, approximation and noise bounds are assumptions, not established by Quell",
+            "applied to a centered Bernoulli failure indicator I-.5; unknown trial identification bounds remain separate"
+          ]
+        },
+        "trials": 256,
+        "successes": 234,
+        "detected_failures": 0,
+        "logical_failures": 22,
+        "unestablished": 0,
+        "total_failure": {
+          "trials": 256,
+          "known_failures": 22,
+          "unknown": 0,
+          "rate": 0.0859375,
+          "rate_lower": 0.0859375,
+          "rate_upper": 0.0859375,
+          "confidence": 0.95,
+          "lower": 0.05743557903626671,
+          "upper": 0.12668230206640807,
+          "method": "nominal 95% Wilson score interval; approximate binomial coverage; unknown trials conservatively span failed/not-failed"
+        },
+        "logical_x": {
+          "trials": 256,
+          "known_failures": 19,
+          "unknown": 0,
+          "rate": 0.07421875,
+          "rate_lower": 0.07421875,
+          "rate_upper": 0.07421875,
+          "confidence": 0.95,
+          "lower": 0.048026107191811204,
+          "upper": 0.11300077054584494,
+          "method": "nominal 95% Wilson score interval; approximate binomial coverage; unknown trials conservatively span failed/not-failed"
+        },
+        "logical_z": {
+          "trials": 256,
+          "known_failures": 3,
+          "unknown": 0,
+          "rate": 0.01171875,
+          "rate_lower": 0.01171875,
+          "rate_upper": 0.01171875,
+          "confidence": 0.95,
+          "lower": 0.003993287123007758,
+          "upper": 0.033881572667882304,
+          "method": "nominal 95% Wilson score interval; approximate binomial coverage; unknown trials conservatively span failed/not-failed"
+        },
+        "assumptions": [
+          "independent Monte Carlo trials conditional on the declared IID phenomenological channel and any fixed injected-fault scenario",
+          "perfect extra final syndrome readout and known initial code syndrome; not a circuit-level threshold or hardware claim",
+          "logical failure is evaluated after actual correction using hidden ground truth only in the evaluator",
+          "all trials are retained; bounded/unreachable decoder cases stay unknown and are not discarded from denominators",
+          "Wilson score coverage is nominal/approximate, not an exact finite-sample coverage guarantee"
+        ]
+      },
+      "decoder_metrics": {
+        "calls": 256,
+        "elapsed_ns": 272450300,
+        "process_total_alloc_delta_bytes": 35727488,
+        "scope": "sum of decoder wallclock/process TotalAlloc deltas, not exclusive peak RSS; excludes post-run evaluation"
+      }
+    },
+    {
+      "request": {
+        "action": "run",
+        "config": {
+          "code": "rotated-surface",
+          "parameter": 5,
+          "decoder": "surface-mwpm-v1",
+          "rounds": 3,
+          "shots": 256,
+          "seed": 42,
+          "noise": {
+            "x": 0.03,
+            "measurement": 0.01,
+            "y": 0.01,
+            "z": 0.01
+          }
+        }
+      },
+      "output_hash": "sha256:2436985920d9f56369bbb555209a72862323e72369fdaf6a6c09637f2697d4f5",
+      "statistics": {
+        "status": "TESTED_WITH_TOLERANCE",
+        "sampling_budget": {
+          "status": "TESTED_WITH_TOLERANCE",
+          "sampling_radius": 0.08488134473378872,
+          "finite_difference_bound": 0,
+          "total_conditional_bound": 0.08488134473378872,
+          "kind": "conditional-bound-with-statistical-confidence",
+          "assumptions": [
+            "IID bounded samples, no autocorrelation; fixed observable/outcome score chosen before sampling",
+            "caller-supplied derivative, numerical, approximation and noise bounds are assumptions, not established by Quell",
+            "applied to a centered Bernoulli failure indicator I-.5; unknown trial identification bounds remain separate"
+          ]
+        },
+        "trials": 256,
+        "successes": 234,
+        "detected_failures": 0,
+        "logical_failures": 22,
+        "unestablished": 0,
+        "total_failure": {
+          "trials": 256,
+          "known_failures": 22,
+          "unknown": 0,
+          "rate": 0.0859375,
+          "rate_lower": 0.0859375,
+          "rate_upper": 0.0859375,
+          "confidence": 0.95,
+          "lower": 0.05743557903626671,
+          "upper": 0.12668230206640807,
+          "method": "nominal 95% Wilson score interval; approximate binomial coverage; unknown trials conservatively span failed/not-failed"
+        },
+        "logical_x": {
+          "trials": 256,
+          "known_failures": 19,
+          "unknown": 0,
+          "rate": 0.07421875,
+          "rate_lower": 0.07421875,
+          "rate_upper": 0.07421875,
+          "confidence": 0.95,
+          "lower": 0.048026107191811204,
+          "upper": 0.11300077054584494,
+          "method": "nominal 95% Wilson score interval; approximate binomial coverage; unknown trials conservatively span failed/not-failed"
+        },
+        "logical_z": {
+          "trials": 256,
+          "known_failures": 3,
+          "unknown": 0,
+          "rate": 0.01171875,
+          "rate_lower": 0.01171875,
+          "rate_upper": 0.01171875,
+          "confidence": 0.95,
+          "lower": 0.003993287123007758,
+          "upper": 0.033881572667882304,
+          "method": "nominal 95% Wilson score interval; approximate binomial coverage; unknown trials conservatively span failed/not-failed"
+        },
+        "assumptions": [
+          "independent Monte Carlo trials conditional on the declared IID phenomenological channel and any fixed injected-fault scenario",
+          "perfect extra final syndrome readout and known initial code syndrome; not a circuit-level threshold or hardware claim",
+          "logical failure is evaluated after actual correction using hidden ground truth only in the evaluator",
+          "all trials are retained; bounded/unreachable decoder cases stay unknown and are not discarded from denominators",
+          "Wilson score coverage is nominal/approximate, not an exact finite-sample coverage guarantee"
+        ]
+      },
+      "decoder_metrics": {
+        "calls": 256,
+        "elapsed_ns": 288546000,
+        "process_total_alloc_delta_bytes": 35746920,
+        "scope": "sum of decoder wallclock/process TotalAlloc deltas, not exclusive peak RSS; excludes post-run evaluation"
+      }
+    }
+  ],
+  "browser": [
+    {
+      "width": 390,
+      "seededReplay": true,
+      "identicalHistoryComparison": true,
+      "surfaceCorrection": true,
+      "invalidLimit": true,
+      "visibleKeyboardFocus": true,
+      "selectedAxeViolations": 0
+    },
+    {
+      "width": 1440,
+      "seededReplay": true,
+      "identicalHistoryComparison": true,
+      "surfaceCorrection": true,
+      "invalidLimit": true,
+      "visibleKeyboardFocus": true,
+      "selectedAxeViolations": 0
+    }
+  ],
+  "binary_sha256": "9cdf23ca2f6a07caf0886c73c21a5f6c955a01c6a21636c66fce0662d05cfab8",
+  "archives": [
+    {
+      "name": "quell_5fdf3c6e5fa2_linux_amd64.tar.gz",
+      "sha256": "02874aa56975b7598eb06038e76c36dbffc153f800335b3c9e5d5adce8d7cc69",
+      "metadata": {
+        "schema": "quell-distribution-v1",
+        "source_base": "70fb0295a4cd6d6a2166ad1765bd9facafb57782",
+        "source_sha256": "5fdf3c6e5fa2212542a2acfe43bc9c49ce677f55680c6e073a7c143b94f95b74",
+        "target": "linux/amd64",
+        "flags": [
+          "-mod=readonly",
+          "-trimpath",
+          "-buildvcs=false"
+        ],
+        "cgo_enabled": false,
+        "signature": "unsigned",
+        "binary_sha256": "08684d5db9290e5c2972e1225516dbd47f2038cd3099bbcb4b970b8118764305",
+        "modules": [
+          "github.com/magnobit/quell",
+          "github.com/cpuguy83/go-md2man/v2 v2.0.6",
+          "github.com/inconshreveable/mousetrap v1.1.0",
+          "github.com/russross/blackfriday/v2 v2.1.0",
+          "github.com/spf13/cobra v1.10.2",
+          "github.com/spf13/pflag v1.0.9",
+          "go.yaml.in/yaml/v3 v3.0.4",
+          "gopkg.in/check.v1 v0.0.0-20161208181325-20d25e280405",
+          "gopkg.in/yaml.v3 v3.0.1"
+        ],
+        "build_info": [
+          "\tpath\tgithub.com/magnobit/quell/cmd/quell",
+          "\tmod\tgithub.com/magnobit/quell\t(devel)\t",
+          "\tdep\tgithub.com/spf13/cobra\tv1.10.2\th1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=",
+          "\tdep\tgithub.com/spf13/pflag\tv1.0.9\th1:9exaQaMOCwffKiiiYk6/BndUBv+iRViNW+4lEMi0PvY=",
+          "\tdep\tgopkg.in/yaml.v3\tv3.0.1\th1:fxVm/GzAzEWqLHuvctI91KS9hhNmmWOoWu0XTYJS7CA=",
+          "\tbuild\t-buildmode=exe",
+          "\tbuild\t-compiler=gc",
+          "\tbuild\t-trimpath=true",
+          "\tbuild\tDefaultGODEBUG=cryptocustomrand=1,tlssecpmlkem=0,urlstrictcolons=0",
+          "\tbuild\tCGO_ENABLED=0",
+          "\tbuild\tGOARCH=amd64",
+          "\tbuild\tGOOS=linux",
+          "\tbuild\tGOAMD64=v1"
+        ],
+        "notices_sha256": "2611d1324317183abb7bbc28070d81d858a4f726e141ecf1f1380f393e2c98c3"
+      },
+      "contents": [
+        "BUILD.json",
+        "INSTALL.md",
+        "LICENSE",
+        "THIRD_PARTY_NOTICES.txt",
+        "bell.quell",
+        "quell"
+      ]
+    },
+    {
+      "name": "quell_5fdf3c6e5fa2_linux_arm64.tar.gz",
+      "sha256": "aa8edfb9a05903ed9cfa081b4889389beccfc743af2e0df2f6ac40538eb0f8c3",
+      "metadata": {
+        "schema": "quell-distribution-v1",
+        "source_base": "70fb0295a4cd6d6a2166ad1765bd9facafb57782",
+        "source_sha256": "5fdf3c6e5fa2212542a2acfe43bc9c49ce677f55680c6e073a7c143b94f95b74",
+        "target": "linux/arm64",
+        "flags": [
+          "-mod=readonly",
+          "-trimpath",
+          "-buildvcs=false"
+        ],
+        "cgo_enabled": false,
+        "signature": "unsigned",
+        "binary_sha256": "f850c135b97a36c11b0feed76533531fd53bbbf24a25bdec15402de07276ea1c",
+        "modules": [
+          "github.com/magnobit/quell",
+          "github.com/cpuguy83/go-md2man/v2 v2.0.6",
+          "github.com/inconshreveable/mousetrap v1.1.0",
+          "github.com/russross/blackfriday/v2 v2.1.0",
+          "github.com/spf13/cobra v1.10.2",
+          "github.com/spf13/pflag v1.0.9",
+          "go.yaml.in/yaml/v3 v3.0.4",
+          "gopkg.in/check.v1 v0.0.0-20161208181325-20d25e280405",
+          "gopkg.in/yaml.v3 v3.0.1"
+        ],
+        "build_info": [
+          "\tpath\tgithub.com/magnobit/quell/cmd/quell",
+          "\tmod\tgithub.com/magnobit/quell\t(devel)\t",
+          "\tdep\tgithub.com/spf13/cobra\tv1.10.2\th1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=",
+          "\tdep\tgithub.com/spf13/pflag\tv1.0.9\th1:9exaQaMOCwffKiiiYk6/BndUBv+iRViNW+4lEMi0PvY=",
+          "\tdep\tgopkg.in/yaml.v3\tv3.0.1\th1:fxVm/GzAzEWqLHuvctI91KS9hhNmmWOoWu0XTYJS7CA=",
+          "\tbuild\t-buildmode=exe",
+          "\tbuild\t-compiler=gc",
+          "\tbuild\t-trimpath=true",
+          "\tbuild\tDefaultGODEBUG=cryptocustomrand=1,tlssecpmlkem=0,urlstrictcolons=0",
+          "\tbuild\tCGO_ENABLED=0",
+          "\tbuild\tGOARCH=arm64",
+          "\tbuild\tGOOS=linux",
+          "\tbuild\tGOARM64=v8.0"
+        ],
+        "notices_sha256": "2611d1324317183abb7bbc28070d81d858a4f726e141ecf1f1380f393e2c98c3"
+      },
+      "contents": [
+        "BUILD.json",
+        "INSTALL.md",
+        "LICENSE",
+        "THIRD_PARTY_NOTICES.txt",
+        "bell.quell",
+        "quell"
+      ]
+    },
+    {
+      "name": "quell_5fdf3c6e5fa2_windows_amd64.zip",
+      "sha256": "619ac8b880f7f0099f4d988d12314d26d09c653f11f1db443eab4e8be338c9e5",
+      "metadata": {
+        "schema": "quell-distribution-v1",
+        "source_base": "70fb0295a4cd6d6a2166ad1765bd9facafb57782",
+        "source_sha256": "5fdf3c6e5fa2212542a2acfe43bc9c49ce677f55680c6e073a7c143b94f95b74",
+        "target": "windows/amd64",
+        "flags": [
+          "-mod=readonly",
+          "-trimpath",
+          "-buildvcs=false"
+        ],
+        "cgo_enabled": false,
+        "signature": "unsigned",
+        "binary_sha256": "7e17b05a463654a10da78a057e2ac69aa3d3a4838b7ee0415bc27cfc751b5186",
+        "modules": [
+          "github.com/magnobit/quell",
+          "github.com/cpuguy83/go-md2man/v2 v2.0.6",
+          "github.com/inconshreveable/mousetrap v1.1.0",
+          "github.com/russross/blackfriday/v2 v2.1.0",
+          "github.com/spf13/cobra v1.10.2",
+          "github.com/spf13/pflag v1.0.9",
+          "go.yaml.in/yaml/v3 v3.0.4",
+          "gopkg.in/check.v1 v0.0.0-20161208181325-20d25e280405",
+          "gopkg.in/yaml.v3 v3.0.1"
+        ],
+        "build_info": [
+          "\tpath\tgithub.com/magnobit/quell/cmd/quell",
+          "\tmod\tgithub.com/magnobit/quell\t(devel)\t",
+          "\tdep\tgithub.com/inconshreveable/mousetrap\tv1.1.0\th1:wN+x4NVGpMsO7ErUn/mUI3vEoE6Jt13X2s0bqwp9tc8=",
+          "\tdep\tgithub.com/spf13/cobra\tv1.10.2\th1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=",
+          "\tdep\tgithub.com/spf13/pflag\tv1.0.9\th1:9exaQaMOCwffKiiiYk6/BndUBv+iRViNW+4lEMi0PvY=",
+          "\tdep\tgopkg.in/yaml.v3\tv3.0.1\th1:fxVm/GzAzEWqLHuvctI91KS9hhNmmWOoWu0XTYJS7CA=",
+          "\tbuild\t-buildmode=exe",
+          "\tbuild\t-compiler=gc",
+          "\tbuild\t-trimpath=true",
+          "\tbuild\tDefaultGODEBUG=cryptocustomrand=1,tlssecpmlkem=0,urlstrictcolons=0",
+          "\tbuild\tCGO_ENABLED=0",
+          "\tbuild\tGOARCH=amd64",
+          "\tbuild\tGOOS=windows",
+          "\tbuild\tGOAMD64=v1"
+        ],
+        "notices_sha256": "0d2ffd992d4372fa3820a591e8c627163209bfd4bf1dbfa7974e53372dc2eaae"
+      },
+      "contents": [
+        "BUILD.json",
+        "INSTALL.md",
+        "LICENSE",
+        "THIRD_PARTY_NOTICES.txt",
+        "bell.quell",
+        "quell.exe"
+      ]
+    }
+  ],
+  "git": {
+    "quell": {
+      "head": "70fb0295a4cd6d6a2166ad1765bd9facafb57782",
+      "index_hash": "f48769c3b446101605c9f98c1f451549801aab92",
+      "status": [
+        "M  README.md",
+        "M  SECURITY.md",
+        "MM analysis/analysis.go",
+        "AM analysis/batch.go",
+        "A  analysis/controlled_diff_test.go",
+        "AM analysis/diff.go",
+        "A  analysis/diff_test.go",
+        "A  analysis/group.go",
+        "A  analysis/reverse_bench_test.go",
+        "A  analysis/stage2_batch_test.go",
+        "A  benchmarks/results/20261114T073651.457382800Z.json",
+        "A  benchmarks/results/20261114T073712.640915700Z.json",
+        "A  benchmarks/results/latest.json",
+        "AM capabilities.yaml",
+        "MM cmd/quell/analysiscmd.go",
+        "AM cmd/quell/benchcmd.go",
+        "A  cmd/quell/capabilities.go",
+        "MM cmd/quell/compile.go",
+        "A  cmd/quell/devices.go",
+        " M cmd/quell/fmt.go",
+        "M  cmd/quell/inspect.go",
+        " M cmd/quell/lspcmd.go",
+        "MM cmd/quell/main.go",
+        "A  cmd/quell/mvp_acceptance_test.go",
+        " M cmd/quell/pkgcmd.go",
+        "MM cmd/quell/root.go",
+        " M cmd/quell/run.go",
+        "MM cmd/quell/serve.go",
+        "MM cmd/quell/simulatecmd.go",
+        "A  cmd/quell/stage2api.go",
+        "A  cmd/quell/stage2cmd.go",
+        "A  cmd/quell/versioncmd.go",
+        "AM compile/artifact_cache.go",
+        "A  compile/artifact_cache_test.go",
+        "A  compile/capabilities_test.go",
+        "MM compile/compile.go",
+        "AM compile/features.go",
+        " M compile/identity.go",
+        " M compile/options_test.go",
+        "A  compile/routing_test.go",
+        " M compile/verifyopt.go",
+        " M compile/verifyopt_test.go",
+        "AM device/device.go",
+        "A  device/device_test.go",
+        "AM docs/QUELL_MVP_RC.md",
+        "A  docs/QUELL_OPEN_CORE_RECOMMENDATION.md",
+        "AM docs/QUELL_STAGE2_BASELINE.md",
+        "A  docs/QUELL_STAGE2_CLOSURE.md",
+        "A  docs/QUELL_STAGE2_FINAL_ACCEPTANCE.md",
+        "AM docs/QUELL_STAGE2_IMPLEMENTATION.md",
+        "AM docs/mvp-acceptance.ps1",
+        "A  format/examples_test.go",
+        " M format/format.go",
+        "A  internal/bench/harness.go",
+        "A  internal/bench/harness_test.go",
+        "AM internal/bench/qiskit_suite.py",
+        "AM internal/bench/sentinel.go",
+        "A  internal/bench/sentinel_test.go",
+        "AM internal/bench/suite.go",
+        "A  internal/bench/variational_test.go",
+        "A  internal/bench/workloads.go",
+        " M internal/check/array.go",
+        " M internal/check/check.go",
+        " M internal/check/check_flow.go",
+        " M internal/check/check_fn.go",
+        " M internal/check/check_if.go",
+        " M internal/cudaq/emit.go",
+        "AM internal/cudaq/gpu.go",
+        "A  internal/cudaq/gpu_test.go",
+        "MM internal/cudaq/probe.go",
+        "AM internal/engine/decide.go",
+        "A  internal/engine/decide_test.go",
+        " M internal/engine/engine.go",
+        " M internal/engine/external.go",
+        " M internal/engine/stabilizer.go",
+        "A  internal/optimizer/directed_test.go",
+        "A  internal/optimizer/explain.go",
+        "A  internal/optimizer/explain_test.go",
+        "AM internal/optimizer/levels.go",
+        "A  internal/optimizer/levels_test.go",
+        "A  internal/optimizer/report.go",
+        "MM internal/optimizer/route.go",
+        "AM internal/optimizer/route_lookahead.go",
+        "A  internal/optimizer/route_lookahead_test.go",
+        "AM internal/optimizer/route_sabre.go",
+        "A  internal/optimizer/route_sabre_test.go",
+        "AM internal/optimizer/routing.go",
+        "M  internal/optimizer/target.go",
+        " M internal/parser/array.go",
+        " M internal/parser/expr.go",
+        " M internal/parser/fn.go",
+        " M internal/parser/if.go",
+        " M internal/parser/ifstmt.go",
+        " M internal/parser/imports.go",
+        " M internal/parser/loop.go",
+        " M internal/parser/parser.go",
+        " M internal/parser/quantum.go",
+        "M  internal/provenance/chain.go",
+        "M  internal/provenance/chain_test.go",
+        "M  internal/provenance/record.go",
+        "M  internal/topology/topology.go",
+        " M lsp/features_test.go",
+        " M lsp/lsp.go",
+        " M lsp/packages.go",
+        " M lsp/packages_test.go",
+        " M pkgmgr/lock.go",
+        " M pkgmgr/pkgmgr.go",
+        " M pkgmgr/sync.go",
+        "AM simulate/adjoint.go",
+        "A  simulate/cache.go",
+        " M simulate/expect.go",
+        "MM simulate/noise.go",
+        "A  simulate/phaseflip_test.go",
+        "AM simulate/prepared.go",
+        "A  simulate/prepared_test.go",
+        "A  simulate/resources.go",
+        "AM simulate/reverse_adjoint.go",
+        "A  simulate/sample_test.go",
+        "A  simulate/sampling_bench_test.go",
+        "A  simulate/seed_test.go",
+        "MM simulate/simulate.go",
+        "A  simulate/sweep.go",
+        "?? .github/workflows/stage3-archive.yml",
+        "?? analysis/cancel_test.go",
+        "?? assurance/",
+        "?? benchmarks/results/20261114T050903.000000000Z.json",
+        "?? benchmarks/results/20261114T055315.483701100Z.json",
+        "?? benchmarks/results/20261114T055347.332337400Z.json",
+        "?? benchmarks/results/20261114T073256.374025100Z.json",
+        "?? benchmarks/results/20261114T073436.796933000Z.json",
+        "?? benchmarks/results/20261114T073526.741960800Z.json",
+        "?? benchmarks/stage4/",
+        "?? benchmarks/stage5/",
+        "?? benchmarks/stage6/",
+        "?? cmd/quell/assurance.go",
+        "?? cmd/quell/assurance_test.go",
+        "?? cmd/quell/portable.go",
+        "?? cmd/quell/portable_http.go",
+        "?? cmd/quell/portable_http_test.go",
+        "?? cmd/quell/project.go",
+        "?? cmd/quell/project_test.go",
+        "?? cmd/quell/qec.go",
+        "?? cmd/quell/qec_test.go",
+        "?? compile/cancel_test.go",
+        "?? device/reset_capability_test.go",
+        "?? docs/QUELL_ARCHITECTURE_CURRENT.md",
+        "?? docs/QUELL_ARCHITECTURE_TARGET.md",
+        "?? docs/QUELL_BENCHMARK_PLAN.md",
+        "?? docs/QUELL_CAPABILITY_MATRIX.md",
+        "?? docs/QUELL_COMPILER_EXTENSION_ADR.md",
+        "?? docs/QUELL_DOCUMENTATION_GAPS.md",
+        "?? docs/QUELL_HYBRID_CPU_GPU_QPU_ADR.md",
+        "?? docs/QUELL_LOGICAL_QEC_ROADMAP.md",
+        "?? docs/QUELL_NEXT_IMPLEMENTATION_PLAN.md",
+        "?? docs/QUELL_P25_EXECUTION.md",
+        "?? docs/QUELL_P2_IMPLEMENTATION_STATUS.md",
+        "?? docs/QUELL_P2_NEXT_EXECUTION.md",
+        "?? docs/QUELL_PUBLIC_REPO_AUDIT.md",
+        "?? docs/QUELL_REPRODUCIBILITY_ADR.md",
+        "?? docs/QUELL_STAGE3_FINAL_ACCEPTANCE.md",
+        "?? docs/QUELL_STAGE3_FINAL_CLOSURE.md",
+        "?? docs/QUELL_STAGE3_FINAL_REPORT.md",
+        "?? docs/QUELL_STAGE3_INSTALL.md",
+        "?? docs/QUELL_STAGE4_IMPLEMENTATION.md",
+        "?? docs/QUELL_STAGE5_ARCHITECTURE.md",
+        "?? docs/QUELL_STAGE5_BENCHMARKS.md",
+        "?? docs/QUELL_STAGE5_FINAL_ACCEPTANCE.md",
+        "?? docs/QUELL_STAGE5_IMPLEMENTATION.md",
+        "?? docs/QUELL_STAGE6_ARCHITECTURE.md",
+        "?? docs/QUELL_STAGE6_FINAL_ACCEPTANCE.md",
+        "?? docs/QUELL_STAGE6_IMPLEMENTATION.md",
+        "?? docs/QUELL_TARGET_PROFILE_ADR.md",
+        "?? editors/",
+        "?? examples/apps/",
+        "?? examples/qec/",
+        "?? internal/bench/assurance_test.go",
+        "?? internal/bench/measurement.go",
+        "?? internal/bench/portable.go",
+        "?? internal/bench/single.go",
+        "?? internal/bench/transition.go",
+        "?? internal/bench/transition_test.go",
+        "?? internal/check/symbols.go",
+        "?? internal/cudaq/__pycache__/",
+        "?? internal/cudaq/cpu.go",
+        "?? internal/cudaq/cpu_test.go",
+        "?? internal/cudaq/identity.py",
+        "?? internal/cudaq/identity_test.py",
+        "?? internal/engine/__pycache__/",
+        "?? internal/engine/cancel_test.go",
+        "?? internal/engine/contract.go",
+        "?? internal/engine/cpu.go",
+        "?? internal/engine/cpu.py",
+        "?? internal/engine/cuquantum.go",
+        "?? internal/engine/cuquantum.py",
+        "?? internal/engine/cuquantum_numeric_test.py",
+        "?? internal/engine/cuquantum_test.go",
+        "?? internal/engine/environment.go",
+        "?? internal/engine/instrument.go",
+        "?? internal/engine/instrument_test.go",
+        "?? internal/engine/portable.go",
+        "?? internal/engine/python_output_test.go",
+        "?? internal/engine/stabilizer_ir_test.go",
+        "?? internal/engine/stabilizer_phase_test.go",
+        "?? internal/engine/version.go",
+        "?? internal/optimizer/dynamic_routing.go",
+        "?? internal/optimizer/parameter_native_test.go",
+        "?? internal/parser/expression_location.go",
+        "?? internal/parser/expression_location_test.go",
+        "?? lsp/macro_index.go",
+        "?? lsp/macro_index_test.go",
+        "?? lsp/symbols.go",
+        "?? lsp/text_sync.go",
+        "?? pkgmgr/offline_test.go",
+        "?? pkgmgr/restore.go",
+        "?? portable/",
+        "?? qec/",
+        "?? simulate/amplitude_channel_test.go",
+        "?? simulate/kernel_cancel_test.go",
+        "?? simulate/noise_finite_test.go",
+        "?? simulate/sampling_strategy_test.go",
+        "?? tools/"
+      ]
+    },
+    "quell-cli": {
+      "head": "0ed9ca5b7a63b24a58a53a67cc4c41d68568e71c",
+      "index_hash": "adc8424a01110ffccec4ba54020a63169f81f377",
+      "status": [
+        " M README.md",
+        "M  root.go",
+        "M  simulatecmd.go"
+      ]
+    },
+    "qubitlabs-platform": {
+      "head": "0c52e54378a238fd9286a4b8dede744f710066fc",
+      "index_hash": "6c19725adf7e689c477932611b9dcc4d7864eccb",
+      "status": [
+        " M Makefile",
+        " M api/.env.example",
+        " M api/cmd/server/main.go",
+        " M api/internal/admin/handler.go",
+        " M api/internal/admin/roster.go",
+        " M api/internal/auth/handler.go",
+        " M api/internal/auth/handoff.go",
+        " M api/internal/auth/hibernate.go",
+        " M api/internal/auth/pin.go",
+        " M api/internal/auth/security_questions.go",
+        " M api/internal/cloudexec/handler.go",
+        " M api/internal/customquizzes/handler.go",
+        " M api/internal/exercises/handler.go",
+        " M api/internal/quizzes/handler.go",
+        " M public/sitemap.xml",
+        " M scripts/generate-sitemap.test.js",
+        " M src/App.jsx",
+        " M src/chapters/QuellIntro.jsx",
+        " M src/components/Account.jsx",
+        " M src/components/Docs.jsx",
+        " M src/components/Enterprise.jsx",
+        " M src/components/Exercise.jsx",
+        " M src/components/Home.jsx",
+        " M src/components/Learn.jsx",
+        " M src/components/Quiz.jsx",
+        " M src/components/ResetPassword.jsx",
+        " M src/components/SignupGate.jsx",
+        " M src/components/StartHere.jsx",
+        " M src/components/TopBar.jsx",
+        " M src/components/Trust.jsx",
+        " M src/components/VerifyEmail.jsx",
+        " M src/context/AuthContext.jsx",
+        " M src/data/chapters.js",
+        " M src/index.css",
+        " M src/lib/access.js",
+        " M src/lib/access.test.js",
+        " M src/quell/QuellSite.jsx",
+        " M src/quell/lessons.js",
+        " M src/quell/quellHub.css",
+        " M vitest.config.js",
+        "?? api/internal/auth/email_codes.go",
+        "?? api/internal/auth/signup_flow.go",
+        "?? api/internal/auth/signup_flow_test.go",
+        "?? api/internal/mailer/",
+        "?? api/internal/migrations/sql/0047_signup_intents.sql",
+        "?? api/internal/migrations/sql/0048_email_verification.sql",
+        "?? docs/adr/",
+        "?? docs/p7r-backup-restore.md",
+        "?? docs/p7r-incident.md",
+        "?? docs/p7r-operator-runbook.md",
+        "?? docs/p7r-secret-rotation.md",
+        "?? scripts/signup-dev.sh",
+        "?? src/quell/AssuranceCandidates.test.jsx",
+        "?? src/quell/AssurancePanel.jsx",
+        "?? src/quell/AssurancePanel.test.jsx",
+        "?? src/quell/LabViews.jsx",
+        "?? src/quell/LabViews.test.jsx",
+        "?? src/quell/PortableExecutionTools.jsx",
+        "?? src/quell/PortableExecutionTools.test.jsx",
+        "?? src/quell/PortablePanel.jsx",
+        "?? src/quell/PortablePanel.test.jsx",
+        "?? src/quell/QECDecodeResults.jsx",
+        "?? src/quell/QECDecodeResults.test.jsx",
+        "?? src/quell/QECPanel.jsx",
+        "?? src/quell/QECPanel.test.jsx",
+        "?? src/quell/Stage2Panel.jsx",
+        "?? src/quell/capabilities.js",
+        "?? src/quell/capabilities.test.js",
+        "?? src/quell/reports.js",
+        "?? src/quell/reports.test.js"
+      ]
+    }
+  },
+  "decisions": {
+    "S6-D": "GO for documented bounded supported scope",
+    "S6-E": "GO for documented phenomenological correction scope",
+    "macOS": "BLOCKED_EXTERNAL",
+    "public_release": "NO-GO: no publication authorization; unsigned, unpublished core integration"
+  }
+}

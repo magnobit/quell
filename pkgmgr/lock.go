@@ -34,7 +34,7 @@ type LockEntry struct {
 
 // LoadLock reads the lockfile. A missing file is an empty lock and a nil error.
 func LoadLock(projectRoot string) (*Lock, error) {
-	data, err := os.ReadFile(filepath.Join(projectRoot, LockFile))
+	data, err := readPackageMetadata(projectRoot,LockFile)
 	if os.IsNotExist(err) {
 		return &Lock{Schema: LockSchema}, nil
 	}
@@ -47,6 +47,9 @@ func LoadLock(projectRoot string) (*Lock, error) {
 	}
 	if lock.Schema == 0 {
 		lock.Schema = LockSchema
+	}
+	if lock.Schema != LockSchema {
+		return nil, fmt.Errorf("unsupported lock schema %d", lock.Schema)
 	}
 	return &lock, nil
 }

@@ -1,0 +1,37 @@
+{
+  "schema": "quell-sdk-build-evidence-v1",
+  "date": "2026-11-26",
+  "scope": "local engineering",
+  "sdk": "magnobit-quell-sdk==0.1.0a1",
+  "go": "go1.26.11",
+  "build_requirements": {
+    "setuptools": "80.9.0",
+    "wheel": "0.45.1"
+  },
+  "source_date_epoch": 1795651200,
+  "wheel_sha256": "ba5f5a015a01ba84ac74068a3bc3100c7f909f1905f14ef4825ff000587d948b",
+  "matching_wheel_builds": 2,
+  "fixture_sha256": "8e4ca219519c7435f8bc2ed4027b3f11442754e05bdb1764a1468df64ffee72d",
+  "python_integration_requirements_sha256": "14fbadd40dfaf15486fad95b1983ae98c1bc1da57c49bd6d53827052661c4bb5",
+  "windows_wrapper_sha256": "d58ae1caeb92e62cd57d6b5ac536d64a231fd82669215fb95fee14da8273d004",
+  "linux_image": "python@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b",
+  "linux_image_id": "sha256:d497f3e5689c500c07dd6c13dee73cd21ed4da604e09ecd99059843c09ab8cd6",
+  "linux_network": "none",
+  "host_cpu": "Intel Core i7-1355U",
+  "host_logical_cpus": 12,
+  "omp_num_threads": 1,
+  "openblas_num_threads": 1,
+  "windows_install": "pip --no-index in a fresh venv",
+  "linux_install": "pip --no-index in a fresh venv inside network-disabled Linux amd64 Docker",
+  "windows_notebook_replay": 6,
+  "linux_notebook_replay": 6,
+  "notebook_replay_method": "trusted bundled code cells, installed Python venv, no Jupyter server",
+  "integration_source_sha256": {
+    "cmd/quell/root.go": "b83c184ddf64f328f4d9d271a427fddca4144449f405a0b684c092772a9b981e",
+    "cmd/quell/sdk.go": "73b71c0c791319293454f780a8f971449562ab18ed1bdd72c7f13ecc67794fb0",
+    "python/pyproject.toml": "7ae29431fe126c9c86117d65b44a0e4ed3272b521929f4c3f76e7c95e8c79e9b",
+    "python/src/quell_sdk/__init__.py": "fc3f183f9f86e327d7856f7bcf9d6533bcdacaa349837a77183178cb3f56297b",
+    "../quell-cli/root.go": "80bcda2449c854def613aee88fd47918d7fdc54faa1ed235d514d902be1b9e84",
+    "../quell-cli/sdk.go": "e6a218b7003fc09234fd3bbb477cdfff45a2d5668f87a0c3522908c9820ff233"
+  }
+}
