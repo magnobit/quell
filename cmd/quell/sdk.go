@@ -1,0 +1,208 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"strconv"
+	"time"
+
+	"github.com/magnobit/quell/assurance"
+	"github.com/magnobit/quell/compile"
+	"github.com/magnobit/quell/estimate"
+	"github.com/magnobit/quell/internal/check"
+	"github.com/magnobit/quell/internal/ir"
+	"github.com/magnobit/quell/internal/parser"
+	"github.com/magnobit/quell/portable"
+	"github.com/spf13/cobra"
+)
+
+const sdkSchema = "quell-sdk-v1"
+
+type sdkRequest struct {
+	Schema    string             `json:"schema"`
+	Operation string             `json:"operation"`
+	Source    string             `json:"source,omitempty"`
+	Candidate string             `json:"candidate,omitempty"`
+	Bindings  map[string]float64 `json:"bindings,omitempty"`
+	Shots     int                `json:"shots,omitempty"`
+	Seed      string             `json:"seed,omitempty"`
+	TimeoutMS int                `json:"timeout_ms"`
+}
+
+type sdkProblem struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	Details any    `json:"details,omitempty"`
+}
+
+type sdkResponse struct {
+	Schema string      `json:"schema"`
+	Data   any         `json:"data,omitempty"`
+	Error  *sdkProblem `json:"error,omitempty"`
+}
+
+func newSDKCmd() *cobra.Command {
+	return &cobra.Command{Use: "sdk", Short: "Read one versioned SDK request from stdin", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		var req sdkRequest
+		response := sdkResponse{Schema: sdkSchema}
+		raw, err := io.ReadAll(io.LimitReader(cmd.InOrStdin(), (1<<20)+1))
+		if err != nil || len(raw) > 1<<20 {
+			response.Error = &sdkProblem{Code: "invalid_input", Message: "request exceeds 1 MiB or could not be read"}
+		} else if err := decodeSDKRequest(raw, &req); err != nil {
+			response.Error = &sdkProblem{Code: "invalid_input", Message: err.Error()}
+		} else {
+			ctx, cancel := context.WithTimeout(cmd.Context(), time.Duration(req.TimeoutMS)*time.Millisecond)
+			defer cancel()
+			response.Data, response.Error = executeSDK(ctx, req)
+		}
+		return json.NewEncoder(cmd.OutOrStdout()).Encode(response)
+	}}
+}
+
+func decodeSDKRequest(raw []byte, req *sdkRequest) error {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(req); err != nil {
+		return err
+	}
+	if decoder.Decode(new(any)) != io.EOF {
+		return fmt.Errorf("expected one JSON request")
+	}
+	if req.Schema != sdkSchema || req.TimeoutMS < 1 || req.TimeoutMS > 120000 {
+		return fmt.Errorf("expected %s and timeout_ms in 1..120000", sdkSchema)
+	}
+	if len(req.Source) > 64<<10 || len(req.Candidate) > 64<<10 {
+		return fmt.Errorf("source exceeds 64 KiB")
+	}
+	return nil
+}
+
+func executeSDK(ctx context.Context, req sdkRequest) (any, *sdkProblem) {
+	problem := func(code string, err error, details any) (any, *sdkProblem) {
+		if errors.Is(err, context.Canceled) || errors.Is(ctx.Err(), context.Canceled) {
+			code = "canceled"
+		}
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			code = "timeout"
+		}
+		return nil, &sdkProblem{code, err.Error(), details}
+	}
+	switch req.Operation {
+	case "capabilities":
+		identity, err := assurance.CurrentExecutionIdentity()
+		if err != nil {
+			return problem("runtime_unavailable", err, nil)
+		}
+		return map[string]any{"language": compile.LanguageVersion, "ir": compile.IRVersion, "compiler": compile.CompilerVersion, "cli_version": version, "build": compile.BuildIdentity(), "identity": identity, "operations": []string{"validate", "compile", "convert", "run", "verify", "cpu-plan", "run-native"}, "targets": []string{"openqasm-3"}, "engines": []string{"local-statevector"}, "conversion_schema": assurance.InteropSchema}, nil
+	case "validate":
+		c, err := parser.ParseContext(ctx, req.Source)
+		if err != nil {
+			return problem("invalid_input", err, nil)
+		}
+		if err := check.Fail(c); err != nil {
+			return problem("invalid_input", err, nil)
+		}
+		return map[string]any{"qubits": c.NumQubits, "parameters": c.Params, "warnings": c.Warnings}, nil
+	case "compile", "convert":
+		report, err := assurance.ExportInterop(ctx, req.Source, req.Bindings)
+		if err != nil {
+			code := "invalid_input"
+			if report.Diagnostic != nil && (report.Diagnostic.Category == "unsupported_operation" || report.Diagnostic.Category == "capability" || report.Diagnostic.Category == "resource_limit") {
+				code = "unsupported"
+			}
+			return problem(code, err, report)
+		}
+		return report, nil
+	case "verify":
+		report, err := assurance.VerifyIR(ctx, req.Source, req.Candidate, req.Bindings, 1e-12)
+		if err != nil {
+			return problem("invalid_input", err, nil)
+		}
+		return report, nil
+	case "run", "cpu-plan", "run-native":
+		seed, err := strconv.ParseInt(req.Seed, 10, 64)
+		if err != nil || strconv.FormatInt(seed, 10) != req.Seed || req.Shots < 1 || req.Shots > 10000 {
+			return problem("invalid_input", fmt.Errorf("run requires a canonical signed int64 seed and 1..10000 shots"), nil)
+		}
+		c, err := parser.ParseContext(ctx, req.Source)
+		if err != nil {
+			return problem("invalid_input", err, nil)
+		}
+		if err := check.Fail(c); err != nil {
+			return problem("invalid_input", err, nil)
+		}
+		if c.NumQubits > 16 {
+			return problem("unsupported", fmt.Errorf("SDK v1 run supports at most 16 qubits"), nil)
+		}
+		bits := make([]int, max(1, c.NumQubits))
+		for i := range bits {
+			bits[i] = i
+		}
+		target := portable.Target{Engine: "local-statevector", Device: "local-statevector", Shots: req.Shots, Seed: seed, Parameters: req.Bindings, ClassicalRegisters: map[string][]int{"c": bits}}
+		native := req.Operation != "run"
+		var stats estimate.CircuitStats
+		if native {
+			program := ir.Lower(c)
+			if err := checkNativeCPU(program); err != nil {
+				return problem("unsupported", err, nil)
+			}
+			stats = estimate.StatsFromProgram(program)
+			target.MemoryBytes = 32 << 20
+		}
+		variant, err := portable.Check(ctx, req.Source, target)
+		if err != nil {
+			return problem("invalid_input", err, nil)
+		}
+		if variant.Compatibility.Status != portable.Supported && variant.Compatibility.Status != portable.RequiresLowering {
+			return problem("unsupported", fmt.Errorf("local runtime capability check rejected this program"), variant.Compatibility)
+		}
+		if req.Operation == "cpu-plan" {
+			return map[string]any{"schema": "quell-sdk-cpu-plan-v1", "engine": target.Engine, "precision": "complex128", "source_hash": sdkSourceDigest(req.Source), "ir_hash": variant.IRHash, "stats": stats, "resources": variant.Resources, "logical_to_physical": variant.LogicalToPhysical, "classical_registers": target.ClassicalRegisters}, nil
+		}
+		result, err := portable.Run(ctx, req.Source, target)
+		if err != nil {
+			return problem("runtime_unavailable", err, nil)
+		}
+		if result.ActualEngine != "local-statevector" {
+			return problem("runtime_unavailable", fmt.Errorf("unexpected execution engine"), nil)
+		}
+		// Publish an explicit projection so no nested target seed escapes as a JSON number.
+		data := map[string]any{"counts": result.Counts, "classical_readouts": result.ClassicalReadouts, "joint_readout_counts": result.JointReadoutCounts, "probabilities": result.Probabilities, "seed": strconv.FormatInt(result.Seed, 10), "seed_generated": result.SeedGenerated, "engine": result.ActualEngine, "target": result.ActualTarget, "result_id": result.ResultID, "source_hash": result.SourceHash, "timings_ns": result.TimingsNS, "ir_hash": result.Variant.IRHash, "logical_to_physical": result.Variant.LogicalToPhysical, "classical_registers": target.ClassicalRegisters}
+		if result.ExecutionMethod != "" {
+			data["execution_method"] = result.ExecutionMethod
+		}
+		return data, nil
+	default:
+		return problem("unsupported", fmt.Errorf("unsupported SDK operation %q", req.Operation), nil)
+	}
+}
+
+func sdkSourceDigest(source string) string {
+	return fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(source)))
+}
+
+// The first native Cloud contract bounds cost without relying on an exporter.
+// Dynamic programs continue to use the independently qualified C1 fixtures.
+func checkNativeCPU(p *ir.Program) error {
+	if len(p.Ops) < 2 || len(p.Ops) > 128 || p.Ops[len(p.Ops)-1].Kind != ir.OpMEASURE {
+		return fmt.Errorf("native CPU requires 2..128 operations ending in one measurement")
+	}
+	if p.NoiseDepolarizing != 0 || p.NoiseAmplitudeDamping != 0 || p.NoisePhaseDamping != 0 || p.NoiseBitFlip != 0 || p.NoiseReadout != 0 {
+		return fmt.Errorf("native CPU v1 does not admit noise")
+	}
+	for _, op := range p.Ops[:len(p.Ops)-1] {
+		switch op.Kind {
+		case ir.OpH, ir.OpX, ir.OpY, ir.OpZ, ir.OpS, ir.OpSDG, ir.OpT, ir.OpTDG, ir.OpSX,
+			ir.OpRX, ir.OpRY, ir.OpRZ, ir.OpP, ir.OpU, ir.OpCNOT, ir.OpCZ, ir.OpSWAP,
+			ir.OpISWAP, ir.OpCRX, ir.OpCRY, ir.OpCRZ, ir.OpCCX, ir.OpCSWAP, ir.OpBARRIER:
+		default:
+			return fmt.Errorf("native CPU v1 does not admit %s before terminal measurement", op.Kind)
+		}
+	}
+	return nil
+}
