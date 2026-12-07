@@ -16,7 +16,8 @@ func CPUEnvironment(ctx context.Context, name string) (map[string]string, error)
 		// Native Go engine: no Python dependency closure to record.
 		return map[string]string{"engine": densityImplementation, "version": densityVersion, "python": "not used"}, nil
 	case TensorNetwork:
-		roots = []string{"quimb"}
+		// Native Go engine: no Python dependency closure to record.
+		return map[string]string{"engine": tensorImplementation, "version": tensorVersion, "python": "not used"}, nil
 	case CUDAQ:
 		roots = []string{"cudaq", "cudaq-core", "cuda-quantum-cu12", "cuda-quantum-cu13"}
 	default:

@@ -12,7 +12,7 @@ import (
 )
 
 func TestCPUInteroperability(t *testing.T) {
-	for _, backend := range []struct{ name, module string }{{"density-matrix", ""}, {"tensor-network", "quimb"}} {
+	for _, backend := range []struct{ name, module string }{{"density-matrix", ""}, {"tensor-network", ""}} {
 		t.Run(backend.name, func(t *testing.T) {
 			if backend.module == "" {
 				// native engine: no external dependency

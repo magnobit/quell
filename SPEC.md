@@ -602,6 +602,16 @@ Or CLI: `quell simulate file.quell --noise depolarizing=0.01 --noise amplitude_d
 
 Hardware compile targets ignore `NOISE`; it only affects local simulation.
 
+### Local simulation engines
+
+All local engines are pure Go and need no Python packages. Pick one with `quell simulate --engine <name>` or portable `--engine <name>`.
+
+| Engine | Method | Scope |
+|---|---|---|
+| `local-statevector` (default) | State vector; noise as stochastic trajectories | Up to 24 qubits; full language |
+| `density-matrix` | Exact density matrix with Kraus noise | Up to 12 qubits; full language, exact mid-circuit branching |
+| `tensor-network` | Matrix product state (MPS), bond dimension up to 256 | Up to 256 qubits; noiseless unitary circuits with terminal `MEASURE` and observables. Cost grows with entanglement, not qubit count; truncation is reported with a rigorous fidelity lower bound |
+
 ---
 
 ## Compile targets
