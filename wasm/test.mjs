@@ -1,0 +1,52 @@
+// Node acceptance test for the WebAssembly package: node wasm/test.mjs [distDir]
+import assert from "node:assert/strict";
+import { pathToFileURL } from "node:url";
+import { join, resolve } from "node:path";
+
+const dist = resolve(process.argv[2] ?? join(import.meta.dirname, "dist"));
+const { loadQuell, Circuit, QuellError } = await import(pathToFileURL(join(dist, "quell.mjs")).href);
+const quell = await loadQuell();
+
+const info = quell.info();
+assert.equal(info.runtime, "wasm");
+assert.deepEqual(info.engines.sort(), ["density-matrix", "local-statevector", "stabilizer", "tensor-network"]);
+
+const bell = new Circuit(2).h(0).cx(0, 1).measureAll();
+for (const engine of info.engines) {
+  const { counts, seed } = quell.sample(bell, { shots: 2000, seed: 5, engine });
+  assert.equal((counts["00"] ?? 0) + (counts["11"] ?? 0), 2000, engine);
+  assert.ok(counts["00"] > 850 && counts["11"] > 850, engine);
+  assert.equal(seed, "5");
+}
+
+const ansatz = new Circuit(2).observable("h", "-1.05 * Z(0) + 0.39 * Z(1) + 0.18 * X(0) * X(1)")
+  .x(0).ry("theta", 1).cx(1, 0).measureAll();
+const e = quell.observe(ansatz, "h", { params: { theta: 0.7 } });
+const g = quell.gradient(ansatz, "h", { params: { theta: 0.7 }, method: "reverse-adjoint" }).theta;
+const h = 1e-6;
+const fd = (quell.observe(ansatz, "h", { params: { theta: 0.7 + h } }) - quell.observe(ansatz, "h", { params: { theta: 0.7 - h } })) / (2 * h);
+assert.ok(Math.abs(g - fd) < 1e-6);
+const min = quell.minimize(ansatz, "h", { optimizer: "lbfgs" });
+assert.ok(min.Value < e && min.Converged);
+
+const noisy = new Circuit(1).observable("z", "Z(0)").noise("depolarizing", 0.3).x(0).measureAll();
+assert.ok(Math.abs(quell.observe(noisy, "z", { engine: "density-matrix" }) + 0.6) < 1e-12);
+
+const amps = quell.state(new Circuit(1).h(0));
+assert.ok(Math.abs(amps[0][0] - Math.SQRT1_2) < 1e-12);
+assert.match(quell.translate(bell, "qiskit"), /QuantumCircuit/);
+
+// New 0.11 syntax runs in the browser build too.
+const r = quell.sample("qubit q[3]\nH q[0]\nCNOT q[0] q[1..2]\nMEASURE ALL\n", { shots: 500, seed: 1 });
+assert.equal((r.counts["000"] ?? 0) + (r.counts["111"] ?? 0), 500);
+
+// 80-qubit GHZ on the tensor-network engine.
+const ghz = new Circuit(80).h(0);
+for (let i = 0; i < 79; i++) ghz.cx(i, i + 1);
+const big = quell.sample(ghz.measureAll(), { shots: 100, seed: 2, engine: "tensor-network" });
+assert.equal(Object.keys(big.counts).length, 2);
+
+assert.equal(quell.sample(bell, { shots: 10, seed: "9007199254740993" }).seed, "9007199254740993");
+assert.throws(() => quell.sample("NOT QUELL\n"), QuellError);
+assert.throws(() => new Circuit(2).h(3), QuellError);
+console.log("wasm acceptance: all checks passed");

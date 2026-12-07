@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quell playground (WebAssembly)</title>
+<link rel="icon" href="data:,">
+<style>
+  body { font: 15px/1.45 system-ui, sans-serif; margin: 2rem auto; max-width: 860px; padding: 0 1rem; color: #1b1b1f; }
+  textarea { width: 100%; height: 14rem; font: 14px/1.4 ui-monospace, monospace; padding: .6rem; box-sizing: border-box; }
+  .row { display: flex; gap: .75rem; align-items: center; margin: .75rem 0; flex-wrap: wrap; }
+  button { padding: .45rem 1rem; font: inherit; cursor: pointer; }
+  pre { background: #f4f4f6; padding: .8rem; overflow: auto; min-height: 3rem; }
+  .bar { height: 1rem; background: #4a5bdc; display: inline-block; vertical-align: middle; }
+</style>
+</head>
+<body>
+<h1>Quell playground</h1>
+<p>Runs entirely in this tab via WebAssembly. Nothing is sent to a server.</p>
+<textarea id="src">qubit q[3]
+H q[0]
+CNOT q[0] q[1..2]
+MEASURE ALL</textarea>
+<div class="row">
+  <label>Engine <select id="engine">
+    <option>local-statevector</option><option>density-matrix</option><option>tensor-network</option><option>stabilizer</option>
+  </select></label>
+  <label>Shots <input id="shots" type="number" value="1000" min="1" max="1000000" style="width:7rem"></label>
+  <button id="run" disabled>Run</button>
+  <button id="qiskit" disabled>Show Qiskit</button>
+  <span id="status">Loading…</span>
+</div>
+<pre id="out"></pre>
+<script type="module">
+  import { loadQuell } from "./quell.mjs";
+  const $ = (id) => document.getElementById(id);
+  const quell = await loadQuell();
+  $("status").textContent = `Quell ${quell.info().language} ready`;
+  $("run").disabled = $("qiskit").disabled = false;
+  $("run").onclick = () => {
+    try {
+      const t = performance.now();
+      const res = quell.sample($("src").value, { shots: +$("shots").value, engine: $("engine").value });
+      const total = Object.values(res.counts).reduce((a, b) => a + b, 0);
+      const rows = Object.entries(res.counts).sort().map(([k, v]) =>
+        `${k}  ${String(v).padStart(7)}  <span class="bar" style="width:${(300 * v / total).toFixed(0)}px"></span>`);
+      $("out").innerHTML = rows.join("\n") + `\n\n${res.engine}, seed ${res.seed}, ${(performance.now() - t).toFixed(1)} ms`;
+    } catch (e) { $("out").textContent = e.message; }
+  };
+  $("qiskit").onclick = () => {
+    try { $("out").textContent = quell.translate($("src").value, "qiskit"); }
+    catch (e) { $("out").textContent = e.message; }
+  };
+</script>
+</body>
+</html>
