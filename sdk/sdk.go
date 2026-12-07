@@ -110,6 +110,9 @@ type RunOptions struct {
 	Params map[string]float64
 	// Observables also computes these named expectation values.
 	Observables []string
+	// Sampling picks the state-vector sampler: "" (auto), "linear", "cdf",
+	// or "batched-trajectories" for fast noisy sampling with Pauli noise.
+	Sampling string
 }
 
 // Result is the outcome of Sample.
@@ -118,6 +121,7 @@ type Result struct {
 	Probabilities []float64          // exact distribution when the engine provides it
 	Expectations  map[string]float64 // requested observables
 	Engine        string
+	Method        string // execution method, e.g. statevector-batched-trajectories
 	Seed          int64
 	SeedGenerated bool
 }
@@ -150,7 +154,7 @@ func (p *Program) Sample(ctx context.Context, opt RunOptions) (*Result, error) {
 	}
 	target := portable.Target{
 		Engine: string(opt.Engine), Device: device, Shots: opt.Shots, Seed: opt.Seed,
-		Parameters: opt.Params, Observables: opt.Observables,
+		Parameters: opt.Params, Observables: opt.Observables, SamplingStrategy: opt.Sampling,
 	}
 	exec, err := portable.Run(ctx, p.source, target)
 	if err != nil {
@@ -158,7 +162,7 @@ func (p *Program) Sample(ctx context.Context, opt RunOptions) (*Result, error) {
 	}
 	return &Result{
 		Counts: exec.Counts, Probabilities: exec.Probabilities, Expectations: exec.Expectations,
-		Engine: exec.ActualEngine, Seed: exec.Seed, SeedGenerated: exec.SeedGenerated,
+		Engine: exec.ActualEngine, Method: exec.ExecutionMethod, Seed: exec.Seed, SeedGenerated: exec.SeedGenerated,
 	}, nil
 }
 

@@ -225,7 +225,13 @@ func prepare(ctx context.Context, p *ir.Program, target Target) (Variant, *ir.Pr
 			c.add(RequiresLowering, "optimization_applied", "", "requested optimization level transformed the bound IR")
 		}
 	}
-	if target.SamplingStrategy != "" && target.SamplingStrategy != "auto" {
+	if target.SamplingStrategy == simulate.StrategyBatchedTrajectories {
+		if target.Engine != engine.LocalStatevector || len(target.ClassicalRegisters) > 0 {
+			c.add(Unsupported, "sampling_policy_unsupported", "", "batched trajectories run on local-statevector without classical register views")
+		} else if err := simulate.BatchedEligible(p, simulate.NoiseModel{}); err != nil {
+			c.add(Unsupported, "sampling_policy_unsupported", "", err.Error())
+		}
+	} else if target.SamplingStrategy != "" && target.SamplingStrategy != "auto" {
 		if target.SamplingStrategy != "linear" && target.SamplingStrategy != "cdf" {
 			return v, nil, fmt.Errorf("unknown sampling strategy")
 		}

@@ -36,6 +36,7 @@ type request struct {
 	MaxEvals     int                `json:"maxEvaluations"`
 	LearningRate float64            `json:"learningRate"`
 	Target       string             `json:"target"`
+	Sampling     string             `json:"strategy"`
 	Name         string             `json:"name"`
 	Args         map[string]any     `json:"args"`
 	TimeoutMS    int                `json:"timeoutMs"`
@@ -109,11 +110,11 @@ func main() {
 			if err != nil {
 				return nil, err
 			}
-			res, err := p.Sample(ctx, sdk.RunOptions{Shots: r.Shots, Seed: seed, Engine: sdk.Engine(r.Engine), Params: r.Params, Observables: r.Observables})
+			res, err := p.Sample(ctx, sdk.RunOptions{Shots: r.Shots, Seed: seed, Engine: sdk.Engine(r.Engine), Params: r.Params, Observables: r.Observables, Sampling: r.Sampling})
 			if err != nil {
 				return nil, err
 			}
-			out := map[string]any{"counts": res.Counts, "expectations": res.Expectations, "engine": res.Engine, "seed": strconv.FormatInt(res.Seed, 10), "qubits": p.NumQubits()}
+			out := map[string]any{"counts": res.Counts, "expectations": res.Expectations, "engine": res.Engine, "method": res.Method, "seed": strconv.FormatInt(res.Seed, 10), "qubits": p.NumQubits()}
 			if len(res.Probabilities) > 0 && len(res.Probabilities) <= 1<<16 {
 				out["probabilities"] = res.Probabilities
 			}

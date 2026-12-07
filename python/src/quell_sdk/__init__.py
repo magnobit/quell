@@ -115,6 +115,7 @@ class Sample(TypedDict):
     probabilities: NotRequired[list[float]]
     expectations: dict[str, float] | None
     engine: str
+    method: NotRequired[str]
     seed: str
     seed_generated: bool
     qubits: int
@@ -320,7 +321,8 @@ class QuellClient:
 
     def sample(self, program: Program | Circuit | str, *, shots: int = 1000, seed: int | None = None,
                engine: str = "local-statevector", params: Mapping[str, float] | None = None,
-               observables: list[str] | None = None, cancel: Event | None = None) -> Sample:
+               observables: list[str] | None = None, strategy: str | None = None,
+               cancel: Event | None = None) -> Sample:
         """Run and return measurement counts (qubit 0 is the rightmost bit).
 
         engine is one of ENGINES. Probabilities are included when the engine
@@ -338,6 +340,9 @@ class QuellClient:
             fields["seed"] = str(seed)
         if observables:
             fields["observables"] = list(observables)
+        if strategy:
+            # "batched-trajectories": fast noisy sampling for Pauli noise.
+            fields["sampling_strategy"] = strategy
         return cast(Sample, self._request("sample", cancel=cancel, **fields))
 
     def observe(self, program: Program | Circuit | str, observable: str, *,

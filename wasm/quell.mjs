@@ -70,8 +70,8 @@ class Quell {
   /** Parse and check; returns qubits, params, observables, warnings. */
   validate(program) { return this.#call("validate", program); }
   /** Measurement counts (qubit 0 is the rightmost bit). seed: number or decimal string; 0 picks one. */
-  sample(program, { shots = 1000, seed = 0, engine = "local-statevector", params = {}, observables = [] } = {}) {
-    return this.#call("sample", program, { shots, seed, engine, params, observables });
+  sample(program, { shots = 1000, seed = 0, engine = "local-statevector", params = {}, observables = [], strategy = "" } = {}) {
+    return this.#call("sample", program, { shots, seed, engine, params, observables, strategy });
   }
   /** Exact expectation value; engine "density-matrix" includes NOISE exactly. */
   observe(program, observable, { params = {}, engine = "" } = {}) {

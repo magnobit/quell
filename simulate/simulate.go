@@ -511,6 +511,9 @@ type Result struct {
 	// caller passed 0 and the simulator chose one.
 	Seed          int64
 	SeedGenerated bool
+	// Trajectories is the number of distinct noise patterns simulated by
+	// the batched-trajectories strategy (0 otherwise).
+	Trajectories int `json:"trajectories,omitempty"`
 }
 
 // Options configures local simulation (shots, optional noise override).
@@ -603,7 +606,7 @@ func RunProgramContext(ctx context.Context, p *ir.Program, opt Options) (*Result
 	}
 
 	shots := opt.Shots
-	if opt.SamplingStrategy != "" && opt.SamplingStrategy != "auto" && opt.SamplingStrategy != "linear" && opt.SamplingStrategy != "cdf" {
+	if opt.SamplingStrategy != "" && opt.SamplingStrategy != "auto" && opt.SamplingStrategy != "linear" && opt.SamplingStrategy != "cdf" && opt.SamplingStrategy != StrategyBatchedTrajectories {
 		return nil, fmt.Errorf("unsupported sampling strategy %q", opt.SamplingStrategy)
 	}
 	if shots <= 0 {
@@ -631,6 +634,13 @@ func RunProgramContext(ctx context.Context, p *ir.Program, opt Options) (*Result
 	noise = MergeNoise(noise, opt.Noise)
 	if err := noise.Validate(); err != nil {
 		return nil, err
+	}
+
+	if opt.SamplingStrategy == StrategyBatchedTrajectories {
+		if opt.CaptureClassical {
+			return nil, fmt.Errorf("%s does not capture classical registers", StrategyBatchedTrajectories)
+		}
+		return runBatchedTrajectories(ctx, p, shots, n, noise, opt.Seed)
 	}
 
 	hasIF := opt.CaptureClassical || needsTrajectories(p.Ops)

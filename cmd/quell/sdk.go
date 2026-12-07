@@ -46,6 +46,7 @@ type sdkRequest struct {
 	MaxEvaluations int            `json:"max_evaluations,omitempty"`
 	LearningRate   float64        `json:"learning_rate,omitempty"`
 	Target         string         `json:"target,omitempty"`
+	Sampling       string         `json:"sampling_strategy,omitempty"`
 	Name           string         `json:"name,omitempty"`
 	Args           map[string]any `json:"args,omitempty"`
 }
@@ -247,11 +248,11 @@ func executeSDKv11(ctx context.Context, req sdkRequest, problem func(string, err
 		if req.Shots < 1 || req.Shots > 1_000_000 {
 			return problem("invalid_input", fmt.Errorf("sample requires 1..1000000 shots"), nil)
 		}
-		res, err := p.Sample(ctx, sdk.RunOptions{Shots: req.Shots, Seed: seed, Engine: sdk.Engine(req.Engine), Params: req.Bindings, Observables: req.Observables})
+		res, err := p.Sample(ctx, sdk.RunOptions{Shots: req.Shots, Seed: seed, Engine: sdk.Engine(req.Engine), Params: req.Bindings, Observables: req.Observables, Sampling: req.Sampling})
 		if err != nil {
 			return classify(err)
 		}
-		data := map[string]any{"counts": res.Counts, "expectations": res.Expectations, "engine": res.Engine, "seed": strconv.FormatInt(res.Seed, 10), "seed_generated": res.SeedGenerated, "qubits": p.NumQubits(), "source_hash": sdkSourceDigest(req.Source)}
+		data := map[string]any{"counts": res.Counts, "expectations": res.Expectations, "engine": res.Engine, "seed": strconv.FormatInt(res.Seed, 10), "seed_generated": res.SeedGenerated, "method": res.Method, "qubits": p.NumQubits(), "source_hash": sdkSourceDigest(req.Source)}
 		if len(res.Probabilities) > 0 && len(res.Probabilities) <= 1<<sdkMaxReturnedQubits {
 			data["probabilities"] = res.Probabilities
 		}
