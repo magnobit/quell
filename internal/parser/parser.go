@@ -141,7 +141,7 @@ var GateArity = map[string]GateSpec{
 	"RESET":   {1, 0},
 }
 
-const validGateNames = "H X Y Z S T SDG TDG SX RX RY RZ P U CNOT CZ SWAP ISWAP CRX CRY CRZ CCX CSWAP MEASURE BARRIER RESET IF FOR WHILE SWITCH PAR ASSERT"
+const validGateNames = "H X Y Z S T SDG TDG SX SXDG RX RY RZ P U CNOT CZ CY CH CP SWAP ISWAP CRX CRY CRZ RXX RYY RZZ CCX CSWAP MEASURE BARRIER RESET IF FOR WHILE SWITCH PAR ASSERT"
 
 // simulatorMaxQubits is the maximum supported by the QubitLabs browser simulator.
 const simulatorMaxQubits = 12
@@ -563,7 +563,7 @@ func parseContext(ctx context.Context, src string, trace *macroTrace) (*Circuit,
 			if err := noNestedHost(bodyCirc, lineNum, "PAR"); err != nil {
 				return nil, err
 			}
-			seenQ := map[int]bool{}
+			seenQ := map[int]int{} // qubit -> source line of the gate that uses it
 			for j := range bodyCirc.Instructions {
 				inst := &bodyCirc.Instructions[j]
 				switch inst.Gate {
@@ -571,10 +571,11 @@ func parseContext(ctx context.Context, src string, trace *macroTrace) (*Circuit,
 					return nil, fmt.Errorf("line %d: PAR body cannot contain %s", lineNum, inst.Gate)
 				}
 				for _, q := range inst.Qubits {
-					if seenQ[q] {
+					// Core gates expanded from one standard-library gate share its line.
+					if prev, ok := seenQ[q]; ok && prev != inst.Line {
 						return nil, fmt.Errorf("line %d: PAR body has overlapping qubit %d — gates must be disjoint", lineNum, q)
 					}
-					seenQ[q] = true
+					seenQ[q] = inst.Line
 					if q > maxQubit {
 						maxQubit = q
 					}
@@ -735,8 +736,22 @@ func parseContext(ctx context.Context, src string, trace *macroTrace) (*Circuit,
 			if err := noNestedHost(bodyCirc, lineNum, "IF"); err != nil {
 				return nil, err
 			}
-			if len(bodyCirc.Instructions) != 1 {
+			if len(bodyCirc.Instructions) != 1 && !sameSourceLine(bodyCirc.Instructions) {
 				return nil, fmt.Errorf("line %d: IF line-form body must be a single gate", lineNum)
+			}
+			if len(bodyCirc.Instructions) > 1 {
+				// A standard-library gate expanded into several core gates.
+				for j := range bodyCirc.Instructions {
+					trackIFQubits(&bodyCirc.Instructions[j], &maxQubit, paramSet)
+				}
+				trackCondQubits(cbit, rightBit, &maxQubit)
+				if err := chargeParseWork(frame.work); err != nil {
+					return nil, err
+				}
+				instructions = append(instructions, Instruction{
+					Gate: "IF", CondCbit: cbit, CondEq: eq, CondRightBit: rightBit, ThenBody: bodyCirc.Instructions, Line: lineNum,
+				})
+				continue
 			}
 			body := bodyCirc.Instructions[0]
 			if body.Gate == "IF" || body.Gate == "MEASURE" || body.Gate == "WHILE" || body.Gate == "SWITCH" || body.Gate == "PAR" {
@@ -982,6 +997,12 @@ func parseContext(ctx context.Context, src string, trace *macroTrace) (*Circuit,
 			}
 		}
 	}
+
+	expanded, err := expandStdGates(instructions)
+	if err != nil {
+		return nil, err
+	}
+	instructions = expanded
 
 	if len(instructions) == 0 && len(host) == 0 && len(fns) == 0 {
 		return nil, errEmptyCircuit

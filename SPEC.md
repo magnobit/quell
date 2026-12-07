@@ -171,6 +171,20 @@ The U gate applies the sequence Rz(λ)·Ry(θ)·Rz(φ). It covers every possible
 
 Note: control and target qubits must be different indices.
 
+### Standard-library gates
+
+These are expanded at parse time into exact sequences of the core gates above (equal to the textbook matrix, including global phase), so every simulator, engine and compile target supports them. Compile output shows the expanded core gates.
+
+| Gate | Syntax | Description |
+|---|---|---|
+| SXDG | `SXDG q` | Inverse √X (SX†) |
+| CY | `CY control target` | Controlled-Y |
+| CH | `CH control target` | Controlled-Hadamard |
+| CP | `CP θ control target` | Controlled phase: e^{iθ} on \|11⟩. θ must be numeric (a symbolic parameter needs a half angle, which parameters do not support yet) |
+| RXX | `RXX θ q0 q1` | exp(-iθ X⊗X/2) |
+| RYY | `RYY θ q0 q1` | exp(-iθ Y⊗Y/2) |
+| RZZ | `RZZ θ q0 q1` | exp(-iθ Z⊗Z/2) |
+
 ### Three-qubit gates
 
 | Gate | Syntax | Description |
