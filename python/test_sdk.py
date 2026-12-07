@@ -1,0 +1,119 @@
+"""Acceptance tests for the Python SDK against a real quell executable.
+
+    QUELL_EXECUTABLE=/path/to/quell python -m unittest test_sdk.py
+(or run with the package installed from a wheel that bundles quell).
+"""
+
+import math
+import unittest
+
+import quell_sdk as q
+from quell_sdk import Circuit, InvalidInput, QuellBuildError, QuellClient, UnsupportedCapability
+
+ANSATZ = (Circuit(2)
+          .observable("h", "-1.05 * Z(0) + 0.39 * Z(1) + 0.18 * X(0) * X(1)")
+          .x(0).ry("theta", 1).cx(1, 0).measure_all())
+
+
+class Builder(unittest.TestCase):
+    def test_source(self):
+        c = Circuit(3).h(0).cx(0, 1).rz("phi", 2).measure_all()
+        self.assertEqual(c.parameters, ["phi"])
+        self.assertIn("PARAM phi", c.source)
+        self.assertNotIn("BARRIER", c.source)  # qubit 2 is used, no width pin
+        self.assertIn("BARRIER 4", Circuit(5).h(0).source)
+
+    def test_errors(self):
+        with self.assertRaises(QuellBuildError):
+            Circuit(2).h(2)
+        with self.assertRaises(QuellBuildError):
+            Circuit(2).cx(1, 1)
+        with self.assertRaises(QuellBuildError):
+            Circuit(1).rx("1bad", 0)
+        with self.assertRaises(QuellBuildError):
+            Circuit(1).noise("loud", 0.1)
+
+
+class Runtime(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.client = QuellClient()
+
+    def test_capabilities(self):
+        caps = self.client.capabilities()
+        for op in ("sample", "observe", "gradient", "minimize", "state", "translate"):
+            self.assertIn(op, caps["operations"])
+        self.assertEqual(set(caps["engines"]), set(q.ENGINES))
+
+    def test_sample_every_engine(self):
+        bell = Circuit(2).h(0).cx(0, 1).measure_all()
+        for engine in q.ENGINES:
+            res = self.client.sample(bell, shots=2000, seed=11, engine=engine)
+            counts = res["counts"]
+            self.assertEqual(counts.get("00", 0) + counts.get("11", 0), 2000, engine)
+            self.assertGreater(min(counts["00"], counts["11"]), 850, engine)
+            self.assertEqual((res["engine"], res["seed"]), (engine, "11"))
+
+    def test_seed_reproducible(self):
+        c = Circuit(3).h(0, 1, 2).measure_all()
+        a = self.client.sample(c, shots=500, seed=3)["counts"]
+        b = self.client.sample(c, shots=500, seed=3)["counts"]
+        self.assertEqual(a, b)
+
+    def test_observe_gradient_minimize(self):
+        e = self.client.observe(ANSATZ, "h", params={"theta": 0.7})
+        g = self.client.gradient(ANSATZ, "h", params={"theta": 0.7}, method="reverse-adjoint")["theta"]
+        step = 1e-6
+        fd = (self.client.observe(ANSATZ, "h", params={"theta": 0.7 + step})
+              - self.client.observe(ANSATZ, "h", params={"theta": 0.7 - step})) / (2 * step)
+        self.assertAlmostEqual(g, fd, places=6)
+        nm = self.client.minimize(ANSATZ, "h")
+        lb = self.client.minimize(ANSATZ, "h", optimizer="lbfgs")
+        self.assertAlmostEqual(nm["value"], lb["value"], places=6)
+        self.assertLess(lb["value"], e)
+        self.assertTrue(lb["converged"])
+
+    def test_noise_density_matrix_exact(self):
+        c = Circuit(1).observable("z", "Z(0)").noise("depolarizing", 0.3).x(0).measure_all()
+        self.assertAlmostEqual(self.client.observe(c, "z"), -1.0, places=12)
+        self.assertAlmostEqual(self.client.observe(c, "z", engine="density-matrix"), -0.6, places=12)
+
+    def test_state_and_translate(self):
+        amp = self.client.state(Circuit(1).h(0))
+        self.assertAlmostEqual(abs(amp[0]), 1 / math.sqrt(2), places=12)
+        code = self.client.translate(Circuit(2).h(0).cx(0, 1).measure_all(), "qiskit")
+        self.assertIn("QuantumCircuit", code)
+        with self.assertRaises(Exception):
+            self.client.translate("H 0\n", "nope")
+
+    def test_feed_forward(self):
+        c = Circuit(2).x(0).measure_into(0, 0)
+        with c.if_bit(0, 1):
+            c.x(1)
+        c.measure_all()
+        self.assertEqual(self.client.sample(c, shots=100, seed=2)["counts"], {"11": 100})
+
+    def test_tensor_network_60_qubits(self):
+        c = Circuit(60).h(0)
+        for i in range(59):
+            c.cx(i, i + 1)
+        c.observable("ends", "Z(0) * Z(59)").measure_all()
+        res = self.client.sample(c, shots=200, seed=1, engine="tensor-network", observables=["ends"])
+        self.assertAlmostEqual(res["expectations"]["ends"], 1.0, places=12)
+        self.assertEqual(len(res["counts"]), 2)
+
+    def test_errors_map_to_exceptions(self):
+        with self.assertRaises(InvalidInput):
+            self.client.sample("NOT QUELL\n")
+        with self.assertRaises(InvalidInput):
+            self.client.sample(Circuit(1).h(0).measure_all(), engine="gpu")
+        with self.assertRaises((UnsupportedCapability, InvalidInput)):
+            self.client.sample(Circuit(30).h(0).measure_all(), engine="density-matrix")
+
+    def test_module_helpers(self):
+        res = q.sample(Circuit(1).x(0).measure_all(), shots=10, seed=1)
+        self.assertEqual(res["counts"], {"1": 10})
+
+
+if __name__ == "__main__":
+    unittest.main()

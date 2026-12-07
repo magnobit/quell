@@ -34,6 +34,26 @@ That's a Bell pair. Three lines. `quell run` simulates it locally. `quell compil
 
 Qiskit, Cirq, Q#, CUDA-Q, and OpenQASM are mature projects with their own control flow, simulators, and hardware paths. Quell does not replace them, and it is not faster than them by any published benchmark in this repo. QubitLabs governance, scheduling, provenance, and Verify are platform features, not compiler features.
 
+## SDKs
+
+**Go** (in-process, no other install):
+
+```go
+import "github.com/magnobit/quell/sdk"
+
+p, _ := sdk.NewCircuit(2).H(0).CNOT(0, 1).MeasureAll().Program()
+res, _ := p.Sample(ctx, sdk.RunOptions{Shots: 1000, Engine: sdk.StateVector})
+```
+
+**Python** (`pip install magnobit-quell-sdk`; wheels bundle the `quell` executable):
+
+```python
+import quell_sdk as q
+print(q.sample(q.Circuit(2).h(0).cx(0, 1).measure_all(), shots=1000)["counts"])
+```
+
+Both offer sampling on every local engine (`local-statevector`, `density-matrix`, `tensor-network`, `stabilizer`), exact `observe`, gradients, `minimize` (Nelder-Mead, L-BFGS, Adam, gradient descent), the state vector and translation to Qiskit, OpenQASM, Cirq, Braket and Q#. See `sdk/` and `python/README.md`.
+
 ## Roadmap (not implemented)
 
 QIR as a complete interchange (today: a checked base-profile subset), execution of QIR on qir-runner, a full CUDA-Q IR adapter, any CUDA-Q GPU run, the parameter-shift rule, and package lock enforcement on every fetch. Host `fn`, `let`, `var`, host `if` / `for` / `while`, arrays, qubit registers, `quantum fn`, observables with exact local `expectation`, and host task calls through the existing scheduler are implemented. The current NVIDIA path is an optional Python fallback and must not be described as GPU success when it uses the local simulator.

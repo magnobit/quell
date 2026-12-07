@@ -5,13 +5,20 @@ import hashlib
 from importlib.metadata import PackageNotFoundError, version
 import json
 from math import isfinite
+import os
 from pathlib import Path
+import shutil
 import subprocess
+import sys
 from threading import Event
 import time
 from typing import Any, Mapping, NotRequired, TypedDict, cast
 
+from .circuit import Circuit, QuellBuildError
+
 SCHEMA = "quell-sdk-v1"
+LANGUAGE_VERSIONS = ("0.10.0", "0.11.0")
+ENGINES = ("local-statevector", "density-matrix", "tensor-network", "stabilizer")
 CONVERSION_SCHEMA = "quell-stage7a-conversion-v1"
 
 
@@ -102,15 +109,60 @@ class Program:
     source: str
 
 
+class Sample(TypedDict):
+    counts: dict[str, int]
+    probabilities: NotRequired[list[float]]
+    expectations: dict[str, float] | None
+    engine: str
+    seed: str
+    seed_generated: bool
+    qubits: int
+    source_hash: str
+
+
+class Minimum(TypedDict):
+    observable: str
+    value: float
+    parameters: dict[str, float]
+    evaluations: int
+    iterations: int
+    converged: bool
+    reason: str
+    history: list[float] | None
+    optimizer: str
+
+
+def find_executable() -> Path:
+    """Locate the quell program: $QUELL_EXECUTABLE, then a copy bundled in
+    this package (wheels built with tools/build_wheel.py), then PATH."""
+    name = "quell.exe" if sys.platform == "win32" else "quell"
+    candidates = []
+    if os.environ.get("QUELL_EXECUTABLE"):
+        candidates.append(Path(os.environ["QUELL_EXECUTABLE"]))
+    candidates.append(Path(__file__).resolve().parent / "bin" / name)
+    found = shutil.which("quell")
+    if found:
+        candidates.append(Path(found))
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    raise RuntimeUnavailable(
+        "Quell executable not found: install a wheel that bundles it, put `quell` on PATH, "
+        "or set QUELL_EXECUTABLE")
+
+
 def _sha(raw: bytes) -> str:
     return "sha256:" + hashlib.sha256(raw).hexdigest()
 
 
 class QuellClient:
-    """Use an explicit local executable and optionally require its exact hash."""
+    """Talk to a local Quell executable (found automatically when omitted)
+    and optionally require its exact hash."""
 
-    def __init__(self, executable: str | Path, *, timeout: float = 30,
+    def __init__(self, executable: str | Path | None = None, *, timeout: float = 30,
                  expected_sha256: str | None = None):
+        if executable is None:
+            executable = find_executable()
         if type(timeout) not in (int, float) or not isfinite(timeout) or not 0.001 <= timeout <= 120:
             raise InvalidInput("timeout must be between 0.001 and 120 seconds")
         self._executable = Path(executable).resolve()
@@ -124,8 +176,8 @@ class QuellClient:
         if expected_sha256 is not None and self._binary_hash.removeprefix("sha256:") != expected_sha256.removeprefix("sha256:"):
             raise IncompatibleExecutable("Quell executable hash does not match the pin")
         info = self._request("capabilities")
-        if (info.get("language"), info.get("ir"), info.get("compiler"),
-                info.get("conversion_schema")) != ("0.10.0", "quell-ir-v1", "quell-compiler-v1", CONVERSION_SCHEMA):
+        if (info.get("language") not in LANGUAGE_VERSIONS or (info.get("ir"), info.get("compiler"),
+                info.get("conversion_schema")) != ("quell-ir-v1", "quell-compiler-v1", CONVERSION_SCHEMA)):
             raise IncompatibleExecutable("incompatible Quell language, IR, compiler, or conversion schema")
         identity = info.get("identity")
         if not isinstance(identity, dict) or identity.get("binary_hash") != self._binary_hash:
@@ -208,8 +260,8 @@ class QuellClient:
         return cast(Capabilities, json.loads(json.dumps(self._capabilities)))
 
     @staticmethod
-    def _source(program: Program | str) -> str:
-        source = program.source if isinstance(program, Program) else program
+    def _source(program: Program | Circuit | str) -> str:
+        source = program.source if isinstance(program, (Program, Circuit)) else program
         if not isinstance(source, str):
             raise InvalidInput("program must be Quell source or a Program")
         return source
@@ -251,6 +303,99 @@ class QuellClient:
         return cast(Verification, self._request("verify", source=self._source(program),
                    candidate=self._source(candidate), bindings=dict(bindings or {}), cancel=cancel))
 
+    def _has(self, operation: str) -> None:
+        if operation not in self._capabilities.get("operations", []):
+            raise UnsupportedCapability(
+                f"this quell executable does not offer {operation!r}; upgrade quell")
+
+    @staticmethod
+    def _params(params: Mapping[str, float] | None) -> dict[str, float]:
+        out = {}
+        for name, value in dict(params or {}).items():
+            if not isinstance(name, str) or type(value) not in (int, float) or not isfinite(value):
+                raise InvalidInput(f"parameter {name!r} must map to a finite number")
+            out[name] = float(value)
+        return out
+
+    def sample(self, program: Program | Circuit | str, *, shots: int = 1000, seed: int | None = None,
+               engine: str = "local-statevector", params: Mapping[str, float] | None = None,
+               observables: list[str] | None = None, cancel: Event | None = None) -> Sample:
+        """Run and return measurement counts (qubit 0 is the rightmost bit).
+
+        engine is one of ENGINES. Probabilities are included when the engine
+        provides them for at most 16 qubits."""
+        self._has("sample")
+        if type(shots) is not int or not 1 <= shots <= 1_000_000:
+            raise InvalidInput("shots must be an integer in 1..1000000")
+        if engine not in ENGINES:
+            raise InvalidInput(f"engine must be one of {ENGINES}")
+        fields: dict[str, Any] = dict(source=self._source(program), shots=shots, engine=engine,
+                                      bindings=self._params(params))
+        if seed is not None:
+            if type(seed) is not int:
+                raise InvalidInput("seed must be an integer")
+            fields["seed"] = str(seed)
+        if observables:
+            fields["observables"] = list(observables)
+        return cast(Sample, self._request("sample", cancel=cancel, **fields))
+
+    def observe(self, program: Program | Circuit | str, observable: str, *,
+                params: Mapping[str, float] | None = None, engine: str | None = None,
+                cancel: Event | None = None) -> float:
+        """Exact expectation value of a named observable. engine="density-matrix"
+        includes the program's NOISE channels exactly."""
+        self._has("observe")
+        fields: dict[str, Any] = dict(source=self._source(program), observable=observable,
+                                      bindings=self._params(params))
+        if engine:
+            if engine not in ENGINES:
+                raise InvalidInput(f"engine must be one of {ENGINES}")
+            fields["engine"] = engine
+        return float(self._request("observe", cancel=cancel, **fields)["value"])
+
+    def gradient(self, program: Program | Circuit | str, observable: str, *,
+                 params: Mapping[str, float] | None = None, method: str = "auto",
+                 wrt: list[str] | None = None, cancel: Event | None = None) -> dict[str, float]:
+        """d<observable>/d(parameter). method: auto, finite-difference,
+        parameter-shift, adjoint, reverse-adjoint or spsa."""
+        self._has("gradient")
+        data = self._request("gradient", source=self._source(program), observable=observable,
+                             bindings=self._params(params), method=method, wrt=list(wrt or []),
+                             cancel=cancel)
+        return {k: float(v) for k, v in data["gradient"].items()}
+
+    def minimize(self, program: Program | Circuit | str, observable: str, *,
+                 start: Mapping[str, float] | None = None, optimizer: str = "nelder-mead",
+                 gradient: str = "auto", max_iterations: int = 400, max_evaluations: int = 0,
+                 learning_rate: float = 0.0, cancel: Event | None = None) -> Minimum:
+        """Minimise an observable over the parameters (VQE / QAOA style).
+        optimizer: nelder-mead, lbfgs, adam or gradient-descent."""
+        self._has("minimize")
+        fields: dict[str, Any] = dict(source=self._source(program), observable=observable,
+                                      bindings=self._params(start), optimizer=optimizer,
+                                      max_iterations=max_iterations, max_evaluations=max_evaluations)
+        if optimizer != "nelder-mead":
+            fields["method"] = gradient
+        if learning_rate:
+            fields["learning_rate"] = float(learning_rate)
+        return cast(Minimum, self._request("minimize", cancel=cancel, **fields))
+
+    def state(self, program: Program | Circuit | str, *, params: Mapping[str, float] | None = None,
+              cancel: Event | None = None) -> list[complex]:
+        """Exact state vector before measurement (at most 16 qubits); index bit q is qubit q."""
+        self._has("state")
+        data = self._request("state", source=self._source(program), bindings=self._params(params),
+                             cancel=cancel)
+        return [complex(re, im) for re, im in data["amplitudes"]]
+
+    def translate(self, program: Program | Circuit | str, target: str, *,
+                  cancel: Event | None = None) -> str:
+        """Translate to another framework's code: qiskit, openqasm, openqasm2,
+        cirq, braket or qsharp."""
+        self._has("translate")
+        return str(self._request("translate", source=self._source(program), target=target,
+                                 cancel=cancel)["code"])
+
     def get_evidence(self, result: Execution | Conversion) -> dict[str, Any]:
         """Build a detached JSON envelope for a client result."""
         data = json.loads(json.dumps(result, allow_nan=False))
@@ -273,3 +418,39 @@ def to_qiskit(report: Conversion) -> Any:
         return loads(report["qasm"])
     except QASM3ImporterError as exc:
         raise UnsupportedCapability(str(exc)) from exc
+
+
+_default: QuellClient | None = None
+
+
+def client() -> QuellClient:
+    """The shared client used by the module-level helpers."""
+    global _default
+    if _default is None:
+        _default = QuellClient()
+    return _default
+
+
+def sample(program: Program | Circuit | str, **kwargs: Any) -> Sample:
+    """``quell_sdk.sample(circuit, shots=1000)`` with the shared client."""
+    return client().sample(program, **kwargs)
+
+
+def observe(program: Program | Circuit | str, observable: str, **kwargs: Any) -> float:
+    return client().observe(program, observable, **kwargs)
+
+
+def gradient(program: Program | Circuit | str, observable: str, **kwargs: Any) -> dict[str, float]:
+    return client().gradient(program, observable, **kwargs)
+
+
+def minimize(program: Program | Circuit | str, observable: str, **kwargs: Any) -> Minimum:
+    return client().minimize(program, observable, **kwargs)
+
+
+def state(program: Program | Circuit | str, **kwargs: Any) -> list[complex]:
+    return client().state(program, **kwargs)
+
+
+def translate(program: Program | Circuit | str, target: str, **kwargs: Any) -> str:
+    return client().translate(program, target, **kwargs)

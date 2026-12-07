@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "magnobit-quell-sdk"
 version = "0.1.0a1"
-description = "Local Python client for the Quell compiler and runtime"
+description = "Python SDK for the Quell quantum language: build circuits, sample on local engines, observe, optimise and translate"
 requires-python = ">=3.12"
 dependencies = []
 
@@ -13,4 +13,4 @@ dependencies = []
 qiskit = ["qiskit==2.5.2", "qiskit-qasm3-import==0.6.0"]
 
 [tool.setuptools.package-data]
-quell_sdk = ["py.typed"]
+quell_sdk = ["py.typed", "bin/*"]

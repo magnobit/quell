@@ -1,0 +1,209 @@
+"""Build Quell programs in Python code."""
+
+from __future__ import annotations
+
+from contextlib import contextmanager
+import math
+import re
+from typing import Iterator
+
+__all__ = ["Circuit", "QuellBuildError"]
+
+_IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_NOISE = ("depolarizing", "amplitude_damping", "phase_damping", "bit_flip", "readout")
+
+Angle = float | int | str
+
+
+class QuellBuildError(ValueError):
+    """A circuit was built with an invalid qubit, angle or name."""
+
+
+class Circuit:
+    """A Quell circuit built with method calls; methods return self to chain.
+
+    Angles are radians (numbers) or parameter names (strings), which are
+    declared automatically and bound when the circuit runs::
+
+        c = Circuit(2).h(0).cx(0, 1).measure_all()
+        ansatz = Circuit(2).ry("theta", 0).cx(0, 1).observable("zz", "Z(0) * Z(1)")
+    """
+
+    def __init__(self, num_qubits: int):
+        if not isinstance(num_qubits, int) or isinstance(num_qubits, bool) or num_qubits < 1:
+            raise QuellBuildError("a circuit needs a positive integer number of qubits")
+        self.num_qubits = num_qubits
+        self._params: list[str] = []
+        self._observables: list[str] = []
+        self._noise: list[str] = []
+        self._body: list[str] = []
+        self._sink = self._body
+        self._max_used = -1
+
+    # -- helpers -----------------------------------------------------------
+    def _qubit(self, q: int) -> str:
+        if not isinstance(q, int) or isinstance(q, bool) or not 0 <= q < self.num_qubits:
+            raise QuellBuildError(f"qubit {q!r} is outside 0..{self.num_qubits - 1}")
+        self._max_used = max(self._max_used, q)
+        return str(q)
+
+    def _angle(self, a: Angle) -> str:
+        if isinstance(a, bool):
+            raise QuellBuildError("an angle cannot be a bool")
+        if isinstance(a, (int, float)):
+            if not math.isfinite(a):
+                raise QuellBuildError(f"angle {a!r} is not finite")
+            return repr(float(a))
+        if isinstance(a, str):
+            if not _IDENT.match(a):
+                raise QuellBuildError(f"parameter name {a!r} is not an identifier")
+            if a not in self._params:
+                self._params.append(a)
+            return a
+        raise QuellBuildError(f"angle {a!r} must be a number or a parameter name")
+
+    def _add(self, gate: str, angles: tuple[Angle, ...], *qubits: int) -> "Circuit":
+        if len(set(qubits)) != len(qubits):
+            raise QuellBuildError(f"{gate} uses a qubit twice: {qubits}")
+        parts = [gate, *(self._angle(a) for a in angles), *(self._qubit(q) for q in qubits)]
+        self._sink.append(" ".join(parts))
+        return self
+
+    def _each(self, gate: str, qubits: tuple[int, ...]) -> "Circuit":
+        if not qubits:
+            raise QuellBuildError(f"{gate} needs at least one qubit")
+        for q in qubits:
+            self._add(gate, (), q)
+        return self
+
+    # -- single-qubit gates (apply to every qubit listed) ------------------
+    def h(self, *q: int) -> "Circuit": return self._each("H", q)
+    def x(self, *q: int) -> "Circuit": return self._each("X", q)
+    def y(self, *q: int) -> "Circuit": return self._each("Y", q)
+    def z(self, *q: int) -> "Circuit": return self._each("Z", q)
+    def s(self, *q: int) -> "Circuit": return self._each("S", q)
+    def sdg(self, *q: int) -> "Circuit": return self._each("SDG", q)
+    def t(self, *q: int) -> "Circuit": return self._each("T", q)
+    def tdg(self, *q: int) -> "Circuit": return self._each("TDG", q)
+    def sx(self, *q: int) -> "Circuit": return self._each("SX", q)
+    def sxdg(self, *q: int) -> "Circuit": return self._each("SXDG", q)
+
+    # -- rotations ---------------------------------------------------------
+    def rx(self, theta: Angle, q: int) -> "Circuit": return self._add("RX", (theta,), q)
+    def ry(self, theta: Angle, q: int) -> "Circuit": return self._add("RY", (theta,), q)
+    def rz(self, theta: Angle, q: int) -> "Circuit": return self._add("RZ", (theta,), q)
+    def p(self, theta: Angle, q: int) -> "Circuit": return self._add("P", (theta,), q)
+
+    def u(self, theta: Angle, phi: Angle, lam: Angle, q: int) -> "Circuit":
+        return self._add("U", (theta, phi, lam), q)
+
+    # -- two- and three-qubit gates ----------------------------------------
+    def cx(self, control: int, target: int) -> "Circuit": return self._add("CNOT", (), control, target)
+    cnot = cx
+    def cy(self, control: int, target: int) -> "Circuit": return self._add("CY", (), control, target)
+    def cz(self, a: int, b: int) -> "Circuit": return self._add("CZ", (), a, b)
+    def ch(self, control: int, target: int) -> "Circuit": return self._add("CH", (), control, target)
+    def swap(self, a: int, b: int) -> "Circuit": return self._add("SWAP", (), a, b)
+    def iswap(self, a: int, b: int) -> "Circuit": return self._add("ISWAP", (), a, b)
+    def crx(self, theta: Angle, control: int, target: int) -> "Circuit": return self._add("CRX", (theta,), control, target)
+    def cry(self, theta: Angle, control: int, target: int) -> "Circuit": return self._add("CRY", (theta,), control, target)
+    def crz(self, theta: Angle, control: int, target: int) -> "Circuit": return self._add("CRZ", (theta,), control, target)
+
+    def cp(self, theta: float, control: int, target: int) -> "Circuit":
+        """Controlled phase; the angle must be a number."""
+        if isinstance(theta, str):
+            raise QuellBuildError("cp needs a numeric angle")
+        return self._add("CP", (theta,), control, target)
+
+    def rxx(self, theta: Angle, a: int, b: int) -> "Circuit": return self._add("RXX", (theta,), a, b)
+    def ryy(self, theta: Angle, a: int, b: int) -> "Circuit": return self._add("RYY", (theta,), a, b)
+    def rzz(self, theta: Angle, a: int, b: int) -> "Circuit": return self._add("RZZ", (theta,), a, b)
+    def ccx(self, c0: int, c1: int, target: int) -> "Circuit": return self._add("CCX", (), c0, c1, target)
+    toffoli = ccx
+    def cswap(self, control: int, a: int, b: int) -> "Circuit": return self._add("CSWAP", (), control, a, b)
+
+    # -- measurement and control -------------------------------------------
+    def barrier(self, *q: int) -> "Circuit":
+        self._sink.append(" ".join(["BARRIER", *(self._qubit(i) for i in q)]))
+        return self
+
+    def reset(self, *q: int) -> "Circuit": return self._each("RESET", q)
+
+    def measure(self, *q: int) -> "Circuit":
+        """Measure the listed qubits (all qubits when none are given)."""
+        if not q:
+            return self.measure_all()
+        self._sink.append(" ".join(["MEASURE", *(self._qubit(i) for i in q)]))
+        return self
+
+    def measure_all(self) -> "Circuit":
+        self._sink.append("MEASURE")
+        return self
+
+    def measure_into(self, q: int, cbit: int) -> "Circuit":
+        """Measure qubit q into classical bit cbit (read later by if_bit)."""
+        if not isinstance(cbit, int) or not 0 <= cbit < self.num_qubits:
+            raise QuellBuildError(f"classical bit {cbit!r} is outside 0..{self.num_qubits - 1}")
+        self._sink.append(f"MEASURE {self._qubit(q)} -> c[{cbit}]")
+        return self
+
+    @contextmanager
+    def if_bit(self, cbit: int, value: int = 1) -> Iterator["Circuit"]:
+        """Gates added inside the block run only when c[cbit] == value::
+
+            with c.if_bit(0, 1):
+                c.x(1)
+        """
+        if value not in (0, 1):
+            raise QuellBuildError("a classical bit compares with 0 or 1")
+        outer, block = self._sink, []
+        self._sink = block
+        try:
+            yield self
+        finally:
+            self._sink = outer
+        outer.append(f"IF c[{cbit}]=={value} {{")
+        outer.extend(block)
+        outer.append("}")
+
+    def observable(self, name: str, expr: str) -> "Circuit":
+        """Declare a named observable, e.g. ``"-1.05 * Z(0) + 0.18 * X(0) * X(1)"``."""
+        if not _IDENT.match(name):
+            raise QuellBuildError(f"observable name {name!r} is not an identifier")
+        self._observables.append(f"observable {name} = {expr}")
+        return self
+
+    def noise(self, channel: str, probability: float) -> "Circuit":
+        """Add a local-simulation noise channel applied after every gate."""
+        if channel not in _NOISE:
+            raise QuellBuildError(f"noise channel must be one of {_NOISE}")
+        if not 0 <= probability <= 1:
+            raise QuellBuildError("noise probability must be in [0, 1]")
+        self._noise.append(f"NOISE {channel} {float(probability)!r}")
+        return self
+
+    def append(self, quell: str) -> "Circuit":
+        """Add raw Quell lines for features without a builder method."""
+        self._sink.extend(line.strip() for line in quell.strip().splitlines())
+        return self
+
+    @property
+    def parameters(self) -> list[str]:
+        return sorted(self._params)
+
+    @property
+    def source(self) -> str:
+        lines: list[str] = []
+        if self._params:
+            lines.append("PARAM " + ", ".join(sorted(self._params)))
+        lines += self._observables + self._noise
+        if self._max_used < self.num_qubits - 1:
+            lines.append(f"BARRIER {self.num_qubits - 1}")  # keep unused high qubits
+        lines += self._body
+        return "\n".join(lines) + "\n"
+
+    def __str__(self) -> str:
+        return self.source
+
+    def __repr__(self) -> str:
+        return f"Circuit({self.num_qubits}, {len(self._body)} lines)"
