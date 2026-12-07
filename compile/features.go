@@ -34,7 +34,7 @@ func FeatureStatus() map[string]string {
 		"depolarizing_noise":         "supported",
 		"amplitude_phase_damping":    "supported",
 		"readout_error":              "supported",
-		"density_matrix_noise":       "roadmap",
+		"density_matrix_noise":       "supported",
 		"openqasm3_export":           "supported",
 		"openqasm_import":            "partial",
 		"qiskit_cirq_qsharp_export":  "supported",

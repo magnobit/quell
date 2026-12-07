@@ -60,7 +60,7 @@ func checkOperation(c *Compatibility, adapter *EngineContract, profile *device.P
 func acceptsGate(name string, kind ir.OpKind) bool {
 	switch name {
 	case engine.DensityMatrix:
-		return slices.Contains(fullCPU, kind) && kind != ir.OpPAR
+		return slices.Contains(fullCPU, kind)
 	case engine.TensorNetwork:
 		switch kind {
 		case ir.OpH, ir.OpX, ir.OpY, ir.OpZ, ir.OpS, ir.OpSDG, ir.OpT, ir.OpTDG, ir.OpRX, ir.OpRY, ir.OpRZ, ir.OpCNOT, ir.OpCZ, ir.OpSWAP, ir.OpCRX, ir.OpCRY, ir.OpCRZ, ir.OpMEASURE, ir.OpBARRIER:

@@ -563,7 +563,10 @@ Single-line form: `gate bell a b { H a; CNOT a b }`.
 
 ### Noise models (local sim)
 
-Stochastic (trajectory) channels applied after each gated qubit. Not a density-matrix simulator.
+Channels are applied after each gate, on each qubit the gate touched, in the order depolarizing, amplitude damping, phase damping, bit flip; readout error flips each final readout bit.
+
+- The default local simulator samples these channels as stochastic trajectories.
+- `quell simulate --engine density-matrix` (and portable `--engine density-matrix`) evaluates the same channels exactly as Kraus maps on a pure-Go density matrix, with no Python or other external dependency. Mid-circuit measurement, reset and classical control (`IF`, `WHILE`, `SWITCH`, `ASSERT`) are exact mixtures over classical outcomes. Limit: 12 qubits by default (a 12-qubit density matrix is 256 MiB), at most 256 classical branches.
 
 ```quell
 NOISE depolarizing 0.01

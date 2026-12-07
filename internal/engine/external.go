@@ -16,18 +16,14 @@ import (
 	"github.com/magnobit/quell/internal/processio"
 )
 
-const (
-	tensorMaxQubits  = 12
-	densityMaxQubits = 6
-)
+const tensorMaxQubits = 12
 
 var (
 	externalOnce sync.Once
 	tensorInfo   Info
-	densityInfo  Info
 )
 
-func externalStatus() (Info, Info) {
+func externalStatus() Info {
 	externalOnce.Do(func() {
 		tensorInfo = Info{Name: TensorNetwork, Status: StatusUnavailable, Detail: "quimb is not importable"}
 		if out, err := python(`import quimb.tensor as qtn
@@ -38,18 +34,8 @@ print('ok')
 `); err == nil && bytes.Contains(out, []byte("ok")) {
 			tensorInfo = Info{Name: TensorNetwork, Status: StatusAvailable, Detail: "quimb.tensor.Circuit, at most 12 qubits"}
 		}
-		densityInfo = Info{Name: DensityMatrix, Status: StatusUnavailable, Detail: "qiskit.quantum_info.DensityMatrix is not importable"}
-		if out, err := python(`from qiskit import QuantumCircuit
-from qiskit.quantum_info import DensityMatrix
-qc = QuantumCircuit(1)
-qc.h(0)
-dm = DensityMatrix.from_instruction(qc)
-print('ok' if abs(float(dm.probabilities()[0]) - 0.5) < 1e-6 else 'bad')
-`); err == nil && bytes.Contains(out, []byte("ok")) {
-			densityInfo = Info{Name: DensityMatrix, Status: StatusAvailable, Detail: "qiskit DensityMatrix, at most 6 qubits"}
-		}
 	})
-	return tensorInfo, densityInfo
+	return tensorInfo
 }
 
 func python(script string) ([]byte, error) {
@@ -65,9 +51,6 @@ type gateJSON struct {
 
 func runTensor(ctx context.Context, src string, shots int) (map[string]int, error) {
 	return runLegacyCPU(ctx, TensorNetwork, src, shots)
-}
-func runDensity(ctx context.Context, src string, shots int) (map[string]int, error) {
-	return runLegacyCPU(ctx, DensityMatrix, src, shots)
 }
 func runLegacyCPU(ctx context.Context, name, src string, shots int) (map[string]int, error) {
 	circuit, err := parser.ParseContext(ctx, src)

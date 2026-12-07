@@ -39,7 +39,13 @@ func RunAdapter(ctx context.Context, contract Contract, src string, p *ir.Progra
 		defer cancel()
 	}
 	switch contract.Name {
-	case TensorNetwork, DensityMatrix:
+	case DensityMatrix:
+		var err error
+		result, err = runDensityNative(ctx, src, p, shots, seed, observables)
+		if err != nil {
+			return AdapterResult{}, err
+		}
+	case TensorNetwork:
 		var err error
 		result, err = runCPUProgram(ctx, contract.Name, src, p, shots, seed, observables)
 		if err != nil {

@@ -46,7 +46,7 @@ func Capabilities() []Info {
 		cuda = StatusPartial
 		detail = "CUDA-Q qpp-cpu target only; this is not a GPU claim"
 	}
-	tensor, density := externalStatus()
+	tensor, density := externalStatus(), densityStatus()
 	return []Info{
 		{Name: LocalStatevector, Status: StatusAvailable, Detail: "pure-Go statevector"},
 		{Name: CUDAQ, Status: cuda, Detail: detail},

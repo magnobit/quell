@@ -22,7 +22,7 @@ func InstalledCPUVersion(ctx context.Context, name string) (string, error) {
 	var script string
 	switch name {
 	case DensityMatrix:
-		script = "import importlib.metadata,json; print(json.dumps(importlib.metadata.version('qiskit')))"
+		return densityVersion, nil
 	case TensorNetwork:
 		script = "import importlib.metadata,json; print(json.dumps(importlib.metadata.version('quimb')))"
 	case CUDAQ:

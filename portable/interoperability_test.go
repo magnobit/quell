@@ -12,9 +12,11 @@ import (
 )
 
 func TestCPUInteroperability(t *testing.T) {
-	for _, backend := range []struct{ name, module string }{{"density-matrix", "qiskit"}, {"tensor-network", "quimb"}} {
+	for _, backend := range []struct{ name, module string }{{"density-matrix", ""}, {"tensor-network", "quimb"}} {
 		t.Run(backend.name, func(t *testing.T) {
-			if err := exec.Command("python", "-c", "import "+backend.module).Run(); err != nil {
+			if backend.module == "" {
+				// native engine: no external dependency
+			} else if err := exec.Command("python", "-c", "import "+backend.module).Run(); err != nil {
 				t.Skipf("BLOCKED_EXTERNAL: %s", backend.module)
 			}
 			cases := []struct {
@@ -92,9 +94,6 @@ func TestCPUInteroperability(t *testing.T) {
 }
 
 func TestDensityNoiseAndDynamic(t *testing.T) {
-	if err := exec.Command("python", "-c", "import qiskit").Run(); err != nil {
-		t.Skip("BLOCKED_EXTERNAL: qiskit")
-	}
 	for _, tc := range []struct {
 		src  string
 		zero float64
@@ -118,9 +117,6 @@ func TestDensityNoiseAndDynamic(t *testing.T) {
 }
 
 func TestDynamicBranchDistribution(t *testing.T) {
-	if err := exec.Command("python", "-c", "import qiskit").Run(); err != nil {
-		t.Skip("BLOCKED_EXTERNAL: qiskit")
-	}
 	source := "H 0\nCNOT 0 3\nMEASURE 3 -> c[1]\nRESET 3\nIF c[1]==1 {\nRY 0.4 2\nCNOT 2 0\n}\nELSE {\nX 1\nCNOT 1 3\n}\nMEASURE\n"
 	exact, err := Run(context.Background(), source, Target{Engine: "density-matrix", Shots: 4096, Seed: 42})
 	if err != nil {

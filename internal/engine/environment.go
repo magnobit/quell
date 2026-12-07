@@ -13,7 +13,8 @@ func CPUEnvironment(ctx context.Context, name string) (map[string]string, error)
 	var roots []string
 	switch name {
 	case DensityMatrix:
-		roots = []string{"qiskit"}
+		// Native Go engine: no Python dependency closure to record.
+		return map[string]string{"engine": densityImplementation, "version": densityVersion, "python": "not used"}, nil
 	case TensorNetwork:
 		roots = []string{"quimb"}
 	case CUDAQ:
