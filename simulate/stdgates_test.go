@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"math/cmplx"
+	"math/rand"
 	"strings"
 	"testing"
 
@@ -184,5 +185,88 @@ func TestMultiControlledExact(t *testing.T) {
 	}
 	if _, err := parser.Parse("MCX 0 1 0\n"); err == nil {
 		t.Fatal("MCX with a repeated qubit accepted")
+	}
+}
+
+// A circuit followed by INV { the same circuit } is the identity exactly.
+func TestInverseBlocks(t *testing.T) {
+	rng := rand.New(rand.NewSource(3))
+	gates := []string{"H %d", "X %d", "Y %d", "Z %d", "S %d", "SDG %d", "T %d", "TDG %d", "SX %d", "SXDG %d",
+		"RX 0.37 %d", "RY -1.2 %d", "RZ 2.1 %d", "P 0.8 %d", "U 0.3 1.1 -0.7 %d", "RX theta/2+0.1 %d", "RY -2*phi %d", "U theta phi 0.4 %d"}
+	two := []string{"CNOT %d %d", "CZ %d %d", "CY %d %d", "CH %d %d", "SWAP %d %d", "ISWAP %d %d", "CRX 0.9 %d %d", "CRY theta %d %d",
+		"CRZ -0.4 %d %d", "CP phi/3 %d %d", "RXX 0.6 %d %d", "RYY theta %d %d", "RZZ 1.7 %d %d"}
+	for trial := 0; trial < 20; trial++ {
+		var body strings.Builder
+		for k := 0; k < 25; k++ {
+			p := rng.Perm(4)
+			switch rng.Intn(4) {
+			case 0, 1:
+				fmt.Fprintf(&body, gates[rng.Intn(len(gates))]+"\n", p[0])
+			case 2:
+				fmt.Fprintf(&body, two[rng.Intn(len(two))]+"\n", p[0], p[1])
+			default:
+				fmt.Fprintf(&body, "CCX %d %d %d\nMCX %d %d %d %d\nEXP_PAULI 0.7 XYZ %d %d %d\n", p[0], p[1], p[2], p[0], p[1], p[2], p[3], p[1], p[2], p[3])
+			}
+		}
+		src := "PARAM theta, phi\n" + body.String() + "INV {\n" + body.String() + "}\n"
+		c, err := parser.Parse(src)
+		if err != nil {
+			t.Fatalf("trial %d: %v", trial, err)
+		}
+		bound, err := ir.Bind(ir.Lower(c), map[string]float64{"theta": 0.83, "phi": -1.31})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sv, err := EvolveUnitary(bound)
+		if err != nil {
+			t.Fatal(err)
+		}
+		amp := sv.Amplitudes()
+		if cmplx.Abs(amp[0]-1) > 1e-10 {
+			t.Fatalf("trial %d: circuit then INV gives amp[0]=%v, want 1\n%s", trial, amp[0], body.String())
+		}
+	}
+	if _, err := parser.Parse("INV {\nH 0\nMEASURE 0\n}\n"); err == nil {
+		t.Fatal("INV with MEASURE accepted")
+	}
+}
+
+func TestExpPauliExact(t *testing.T) {
+	th := 0.913
+	pauli := map[byte][][]complex128{
+		'I': {{1, 0}, {0, 1}}, 'X': {{0, 1}, {1, 0}}, 'Y': {{0, -1i}, {1i, 0}}, 'Z': {{1, 0}, {0, -1}},
+	}
+	for _, word := range []string{"Z", "X", "Y", "XY", "ZIX", "YYZ", "XZYX"} {
+		n := len(word)
+		qs := make([]string, n)
+		for i := range qs {
+			qs[i] = fmt.Sprint(i)
+		}
+		u := unitaryOf(t, n, fmt.Sprintf("EXP_PAULI %g %s %s", th, word, strings.Join(qs, " ")))
+		d := 1 << uint(n)
+		for r := 0; r < d; r++ {
+			for c := 0; c < d; c++ {
+				p := complex(1, 0)
+				for i := 0; i < n; i++ { // letter i acts on qubit i (bit i)
+					p *= pauli[word[i]][r>>uint(i)&1][c>>uint(i)&1]
+				}
+				want := complex(-math.Sin(th/2), 0) * 1i * p
+				if r == c {
+					want += complex(math.Cos(th/2), 0)
+				}
+				if cmplx.Abs(u[r][c]-want) > 1e-12 {
+					t.Fatalf("%s: U[%d][%d]=%v want %v", word, r, c, u[r][c], want)
+				}
+			}
+		}
+	}
+	a := unitaryOf(t, 2, "EXP_PAULI 0.5 ZZ 0 1")
+	b := unitaryOf(t, 2, "RZZ 0.5 0 1")
+	for r := range a {
+		for c := range a[r] {
+			if cmplx.Abs(a[r][c]-b[r][c]) > 1e-12 {
+				t.Fatal("EXP_PAULI ZZ differs from RZZ")
+			}
+		}
 	}
 }

@@ -149,6 +149,33 @@ class Circuit:
         self._sink.append(f"MEASURE {self._qubit(q)} -> c[{cbit}]")
         return self
 
+    def exp_pauli(self, theta: Angle, word: str, *qubits: int) -> "Circuit":
+        """exp(-i theta/2 P) for a Pauli word, e.g. ``exp_pauli("t", "XZY", 0, 1, 2)``."""
+        word = word.upper()
+        if len(word) != len(qubits) or any(ch not in "IXYZ" for ch in word):
+            raise QuellBuildError("exp_pauli needs one I/X/Y/Z letter per qubit")
+        if len(set(qubits)) != len(qubits):
+            raise QuellBuildError("exp_pauli uses a qubit twice")
+        self._sink.append(" ".join(["EXP_PAULI", self._angle(theta), word, *(self._qubit(q) for q in qubits)]))
+        return self
+
+    @contextmanager
+    def inverse(self) -> Iterator["Circuit"]:
+        """Gates added inside the block are replaced by their adjoint::
+
+            with c.inverse():
+                qft(c)
+        """
+        outer, block = self._sink, []
+        self._sink = block
+        try:
+            yield self
+        finally:
+            self._sink = outer
+        outer.append("INV {")
+        outer.extend(block)
+        outer.append("}")
+
     @contextmanager
     def if_bit(self, cbit: int, value: int = 1) -> Iterator["Circuit"]:
         """Gates added inside the block run only when c[cbit] == value::

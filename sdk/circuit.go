@@ -172,6 +172,46 @@ func (c *Circuit) MCZ(controls []int, target int) *Circuit {
 	return c.add("MCZ", nil, append(append([]int(nil), controls...), target)...)
 }
 
+// ExpPauli applies exp(-i theta/2 P) for the Pauli word (letters I, X, Y,
+// Z, one per qubit), e.g. ExpPauli("theta", "XZY", 0, 1, 2).
+func (c *Circuit) ExpPauli(theta any, word string, qubits ...int) *Circuit {
+	if len(word) != len(qubits) {
+		return c.fail("EXP_PAULI word %q needs %d qubits, got %d", word, len(word), len(qubits))
+	}
+	for _, ch := range strings.ToUpper(word) {
+		if !strings.ContainsRune("IXYZ", ch) {
+			return c.fail("EXP_PAULI letter %q must be I, X, Y or Z", ch)
+		}
+	}
+	parts := []string{"EXP_PAULI", c.angle(theta), strings.ToUpper(word)}
+	for _, q := range qubits {
+		parts = append(parts, c.qubit(q))
+	}
+	c.body = append(c.body, strings.Join(parts, " "))
+	return c
+}
+
+// Inverse appends the adjoint of the gates added by body (unitary gates only).
+func (c *Circuit) Inverse(body func(*Circuit)) *Circuit {
+	inner := &Circuit{n: c.n, seen: c.seen, maxUsed: -1}
+	body(inner)
+	if inner.err != nil {
+		return c.fail("%v", inner.err)
+	}
+	for _, p := range inner.params {
+		if !contains(c.params, p) {
+			c.params = append(c.params, p)
+		}
+	}
+	if inner.maxUsed > c.maxUsed {
+		c.maxUsed = inner.maxUsed
+	}
+	c.body = append(c.body, "INV {")
+	c.body = append(c.body, inner.body...)
+	c.body = append(c.body, "}")
+	return c
+}
+
 // Barrier blocks reordering (all qubits when none are listed).
 func (c *Circuit) Barrier(qs ...int) *Circuit {
 	parts := []string{"BARRIER"}

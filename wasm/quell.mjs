@@ -138,6 +138,13 @@ export class Circuit {
   rzz(a, p, q) { return this.#add("RZZ", [a], p, q); }
   ccx(a, b, t) { return this.#add("CCX", [], a, b, t); } cswap(c, a, b) { return this.#add("CSWAP", [], c, a, b); }
   mcx(controls, t) { return this.#add("MCX", [], ...controls, t); } mcz(controls, t) { return this.#add("MCZ", [], ...controls, t); }
+  expPauli(a, word, ...qs) {
+    word = word.toUpperCase();
+    if (word.length !== qs.length || /[^IXYZ]/.test(word)) throw new QuellError("expPauli needs one I/X/Y/Z letter per qubit");
+    this.#body.push(["EXP_PAULI", this.#a(a), word, ...qs.map((q) => this.#q(q))].join(" ")); return this;
+  }
+  /** Append the adjoint of the gates fn adds: c.inverse((b) => b.h(0).t(0)) */
+  inverse(fn) { const start = this.#body.length; fn(this); const block = this.#body.splice(start); this.#body.push("INV {", ...block, "}"); return this; }
   reset(...q) { return this.#each("RESET", q); }
   barrier(...q) { this.#body.push(["BARRIER", ...q.map((i) => this.#q(i))].join(" ")); return this; }
   measure(...q) { this.#body.push(q.length ? ["MEASURE", ...q.map((i) => this.#q(i))].join(" ") : "MEASURE"); return this; }

@@ -146,7 +146,7 @@ var GateArity = map[string]GateSpec{
 	"RESET":   {1, 0},
 }
 
-const validGateNames = "H X Y Z S T SDG TDG SX SXDG RX RY RZ P U CNOT CZ CY CH CP SWAP ISWAP CRX CRY CRZ RXX RYY RZZ CCX CSWAP MCX MCZ MEASURE BARRIER RESET IF FOR WHILE SWITCH PAR ASSERT"
+const validGateNames = "H X Y Z S T SDG TDG SX SXDG RX RY RZ P U CNOT CZ CY CH CP SWAP ISWAP CRX CRY CRZ RXX RYY RZZ CCX CSWAP MCX MCZ EXP_PAULI MEASURE BARRIER RESET IF FOR WHILE SWITCH PAR INV ASSERT"
 
 // simulatorMaxQubits is the maximum supported by the QubitLabs browser simulator.
 const simulatorMaxQubits = 12
@@ -167,6 +167,7 @@ var (
 	caseHeadRe    = regexp.MustCompile(`(?i)^CASE\s+(\d+)\s*:\s*(.*)$`)
 	defaultHeadRe = regexp.MustCompile(`(?i)^DEFAULT\s*:\s*(.*)$`)
 	parHeadRe     = regexp.MustCompile(`(?i)^PAR\s*\{\s*(.*)$`)
+	invHeadRe     = regexp.MustCompile(`(?i)^INV\s*\{\s*(.*)$`)
 	assertRe      = regexp.MustCompile(`(?i)^ASSERT\s+(.+)$`)
 	measArrowRe   = regexp.MustCompile(`(?i)^MEASURE\s+(.+?)\s*->\s*(.+)$`)
 	paramTypedRe  = regexp.MustCompile(`(?i)^PARAM\s+(\w+)\s*:\s*(\w+)\s*$`)
@@ -551,6 +552,37 @@ func parseContext(ctx context.Context, src string, trace *macroTrace) (*Circuit,
 			continue
 		}
 
+		// INV { … } — the inverse (adjoint) of a block of gates
+		if keyword == "INV" || strings.HasPrefix(keyword, "INV{") {
+			m := invHeadRe.FindStringSubmatch(line)
+			if m == nil {
+				return nil, fmt.Errorf("line %d: invalid INV — use INV { GATE …; … }", lineNum)
+			}
+			bodyLines, err := readBraceBlockLines(allLines, &i, m[1])
+			if err != nil {
+				return nil, fmt.Errorf("line %d: INV: %w", lineNum, err)
+			}
+			bodyCirc, err := ParseContext(ctx, strings.Join(bodyLines, "\n")+"\n")
+			if err != nil {
+				return nil, fmt.Errorf("line %d: INV body: %w", lineNum, err)
+			}
+			if err := noNestedHost(bodyCirc, lineNum, "INV"); err != nil {
+				return nil, err
+			}
+			inverse, err := adjointInstructions(bodyCirc.Instructions, lineNum)
+			if err != nil {
+				return nil, fmt.Errorf("%w (INV takes unitary gates only)", err)
+			}
+			for j := range inverse {
+				trackIFQubits(&inverse[j], &maxQubit, paramSet)
+				if err := chargeParseWork(frame.work); err != nil {
+					return nil, err
+				}
+			}
+			instructions = append(instructions, inverse...)
+			continue
+		}
+
 		// PAR { … } — commuting parallel layer (sim runs sequentially; depth = 1 layer)
 		if keyword == "PAR" {
 			m := parHeadRe.FindStringSubmatch(line)
@@ -911,6 +943,23 @@ func parseContext(ctx context.Context, src string, trace *macroTrace) (*Circuit,
 				}
 				instructions = append(instructions, inst)
 			}
+			continue
+		}
+
+		if gate == "EXP_PAULI" {
+			insts, err := parseExpPauli(tokens, namedQubits, paramSet, lineNum)
+			if err != nil {
+				return nil, err
+			}
+			for _, in := range insts {
+				for _, q := range in.Qubits {
+					maxQubit = max(maxQubit, q)
+				}
+				if err := chargeParseWork(frame.work); err != nil {
+					return nil, err
+				}
+			}
+			instructions = append(instructions, insts...)
 			continue
 		}
 

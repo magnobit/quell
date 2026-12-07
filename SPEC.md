@@ -220,6 +220,19 @@ These are expanded at parse time into exact sequences of the core gates above (e
 | RZZ | `RZZ θ q0 q1` | exp(-iθ Z⊗Z/2) |
 | MCX | `MCX c1 … cn target` | Multi-controlled X, 1 to 8 controls, exact without ancillas (gate count grows about 3ⁿ) |
 | MCZ | `MCZ c1 … cn target` | Multi-controlled Z, same rules |
+| EXP_PAULI | `EXP_PAULI θ WORD q0 q1 …` | exp(−iθ/2·P) for a Pauli word such as `XZY` (one letter I/X/Y/Z per qubit); `EXP_PAULI θ ZZ a b` equals `RZZ θ a b` |
+
+### Inverse blocks
+
+`INV { … }` applies the adjoint of the enclosed unitary gates: their order is reversed and each gate is replaced by its exact inverse (angles negated, S↔SDG, T↔TDG, SX↔SXDG, U(θ,φ,λ)→U(−θ,−λ,−φ), ISWAP→Z, Z, ISWAP). Measurement, reset and classical control are not allowed inside.
+
+```quell
+PARAM theta
+INV {
+  H 0
+  CRZ theta/2 0 1
+}
+```
 
 ### Three-qubit gates
 

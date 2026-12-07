@@ -5,6 +5,8 @@ package parser
 import (
 	"fmt"
 	"math"
+	"strconv"
+	"strings"
 )
 
 // Standard-library gates are expanded at parse time into exact sequences of
@@ -215,4 +217,114 @@ func mcu(g func(string, ...int) Instruction, fixed func(string, float64, int) In
 	out = append(out, mcu(g, fixed, rest, last, math.Pi/2, math.Pi)...)
 	out = append(out, mcu(g, fixed, rest, target, alpha/2, theta/2)...)
 	return out
+}
+
+// parseExpPauli reads EXP_PAULI theta WORD q0 q1 ... (one qubit per letter
+// of WORD in I, X, Y, Z) and expands exp(-i theta/2 P) exactly: basis
+// change, CNOT parity ladder, RZ(theta), ladder back, basis change back.
+// EXP_PAULI theta ZZ a b equals RZZ theta a b.
+func parseExpPauli(tokens []string, named map[string]int, paramSet map[string]bool, line int) ([]Instruction, error) {
+	if len(tokens) < 4 {
+		return nil, fmt.Errorf("line %d: use EXP_PAULI theta WORD q0 q1 ... (e.g. EXP_PAULI theta XZY 0 1 2)", line)
+	}
+	angle := Instruction{Gate: "RZ", Line: line}
+	tok := tokens[1]
+	switch f, ok := evalAngle(tok); {
+	case ok:
+		angle.Args, angle.ArgNames = []float64{f}, []string{""}
+	case isIdent(tok) && !isGateName(tok):
+		angle.Args, angle.ArgNames = []float64{0}, []string{tok}
+		paramSet[tok] = true
+	default:
+		a, err := parseAffine(tok)
+		if err != nil {
+			return nil, fmt.Errorf("line %d: EXP_PAULI angle: %v", line, err)
+		}
+		if a.name == "" {
+			angle.Args, angle.ArgNames = []float64{a.shift}, []string{""}
+		} else {
+			angle.Args, angle.ArgNames = []float64{0}, []string{a.name}
+			if a.scale != 1 || a.shift != 0 {
+				angle.ArgScale, angle.ArgShift = []float64{a.scale}, []float64{a.shift}
+			}
+			paramSet[a.name] = true
+		}
+	}
+	word := strings.ToUpper(tokens[2])
+	qtoks := tokens[3:]
+	if len(word) != len(qtoks) {
+		return nil, fmt.Errorf("line %d: EXP_PAULI word %s has %d letters but %d qubits", line, word, len(word), len(qtoks))
+	}
+	type factor struct {
+		axis byte
+		q    int
+		name string
+	}
+	var fs []factor
+	seen := map[int]bool{}
+	for i, t := range qtoks {
+		t = strings.TrimRight(t, ",")
+		q, ok := named[t]
+		if !ok {
+			n, err := strconv.Atoi(t)
+			if err != nil || n < 0 {
+				return nil, fmt.Errorf("line %d: EXP_PAULI qubit %q is not a qubit", line, t)
+			}
+			q = n
+		}
+		if seen[q] {
+			return nil, fmt.Errorf("line %d: EXP_PAULI repeats qubit %d", line, q)
+		}
+		seen[q] = true
+		switch word[i] {
+		case 'I':
+		case 'X', 'Y', 'Z':
+			fs = append(fs, factor{word[i], q, t})
+		default:
+			return nil, fmt.Errorf("line %d: EXP_PAULI letter %q must be I, X, Y or Z", line, word[i])
+		}
+	}
+	if len(fs) == 0 {
+		return nil, nil // exp(-i theta/2 I) is a global phase
+	}
+	g := func(gate string, qs ...int) Instruction {
+		in := Instruction{Gate: gate, Line: line}
+		for _, q := range qs {
+			in.Qubits = append(in.Qubits, q)
+			in.QubitNames = append(in.QubitNames, strconv.Itoa(q))
+		}
+		return in
+	}
+	rx := func(a float64, q int) Instruction {
+		in := g("RX", q)
+		in.Args, in.ArgNames = []float64{a}, []string{""}
+		return in
+	}
+	var out []Instruction
+	for _, f := range fs {
+		switch f.axis {
+		case 'X':
+			out = append(out, g("H", f.q))
+		case 'Y':
+			out = append(out, rx(math.Pi/2, f.q))
+		}
+	}
+	for i := 0; i+1 < len(fs); i++ {
+		out = append(out, g("CNOT", fs[i].q, fs[i+1].q))
+	}
+	last := fs[len(fs)-1].q
+	angle.Qubits, angle.QubitNames = []int{last}, []string{strconv.Itoa(last)}
+	out = append(out, angle)
+	for i := len(fs) - 2; i >= 0; i-- {
+		out = append(out, g("CNOT", fs[i].q, fs[i+1].q))
+	}
+	for _, f := range fs {
+		switch f.axis {
+		case 'X':
+			out = append(out, g("H", f.q))
+		case 'Y':
+			out = append(out, rx(-math.Pi/2, f.q))
+		}
+	}
+	return out, nil
 }

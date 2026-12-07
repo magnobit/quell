@@ -127,6 +127,18 @@ class Runtime(unittest.TestCase):
         with self.assertRaises(QuellBuildError):
             Circuit(1).observable("bad", q.X(0) * q.Y(0))
 
+    def test_inverse_and_exp_pauli(self):
+        c = Circuit(2)
+        def body():
+            c.h(0).crz("theta", 0, 1).exp_pauli(0.4, "XY", 0, 1).t(1)
+        body()
+        with c.inverse():
+            body()
+        amp = self.client.state(c, params={"theta": 0.7})
+        self.assertAlmostEqual(abs(amp[0]), 1.0, places=12)
+        with self.assertRaises(QuellBuildError):
+            Circuit(2).exp_pauli(1.0, "XQ", 0, 1)
+
     def test_module_helpers(self):
         res = q.sample(Circuit(1).x(0).measure_all(), shots=10, seed=1)
         self.assertEqual(res["counts"], {"1": 10})
