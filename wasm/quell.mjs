@@ -87,6 +87,8 @@ class Quell {
   }
   /** State vector as [re, im] pairs (at most 16 qubits). */
   state(program, { params = {} } = {}) { return this.#call("state", program, { params }).amplitudes; }
+  /** Library circuit source, e.g. library("grover", { n: 3, marked: [5] }). */
+  library(name, args = {}) { return this.#call("library", undefined, { name, args }); }
   /** Code for qiskit, openqasm, openqasm2, cirq, braket or qsharp. */
   translate(program, target) { return this.#call("translate", program, { target }).code; }
 }

@@ -110,6 +110,23 @@ class Runtime(unittest.TestCase):
         with self.assertRaises((UnsupportedCapability, InvalidInput)):
             self.client.sample(Circuit(30).h(0).measure_all(), engine="density-matrix")
 
+    def test_library_and_pauli(self):
+        src = self.client.library("grover", n=3, marked=[5])
+        counts = self.client.sample(src, shots=1000, seed=4)["counts"]
+        hits = sum(v for k, v in counts.items() if int(k, 2) & 7 == 5)
+        self.assertGreater(hits, 800)
+        qaoa = self.client.library("qaoa_maxcut", n=4, edges=[[0, 1], [1, 2], [2, 3], [3, 0]], p=2)
+        best = self.client.minimize(qaoa, "cost", optimizer="lbfgs",
+                                    start={"gamma0": 0.4, "beta0": 0.3, "gamma1": 0.2, "beta1": 0.1})
+        self.assertLess(best["value"], -1.5)
+        h = -1.0 * q.Z(0) * q.Z(1) + 0.5 * q.X(0) + 0.25
+        c = Circuit(2).observable("h", h).ry(0.7, 0).cx(0, 1).measure_all()
+        ref = Circuit(2).observable("h", "-1 * Z(0) * Z(1) + 0.5 * X(0) + 0.25 * I(0)").ry(0.7, 0).cx(0, 1).measure_all()
+        self.assertAlmostEqual(self.client.observe(c, "h"), self.client.observe(ref, "h"), places=12)
+        self.assertEqual(q.X(0) * q.Y(0) + q.Y(0) * q.X(0), q.PauliSum())
+        with self.assertRaises(QuellBuildError):
+            Circuit(1).observable("bad", q.X(0) * q.Y(0))
+
     def test_module_helpers(self):
         res = q.sample(Circuit(1).x(0).measure_all(), shots=10, seed=1)
         self.assertEqual(res["counts"], {"1": 10})

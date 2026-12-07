@@ -36,6 +36,8 @@ type request struct {
 	MaxEvals     int                `json:"maxEvaluations"`
 	LearningRate float64            `json:"learningRate"`
 	Target       string             `json:"target"`
+	Name         string             `json:"name"`
+	Args         map[string]any     `json:"args"`
 	TimeoutMS    int                `json:"timeoutMs"`
 }
 
@@ -80,7 +82,7 @@ func handle(op string, fn func(context.Context, request, *sdk.Program) (any, err
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
 		var p *sdk.Program
-		if op != "info" {
+		if op != "info" && op != "library" {
 			var err error
 			if p, err = sdk.Parse(req.Source); err != nil {
 				return reply(nil, err)
@@ -97,7 +99,7 @@ func main() {
 			for _, e := range sdk.Engines() {
 				engines = append(engines, string(e))
 			}
-			return map[string]any{"language": compile.LanguageVersion, "engines": engines, "targets": sdk.Targets(), "runtime": "wasm"}, nil
+			return map[string]any{"language": compile.LanguageVersion, "engines": engines, "targets": sdk.Targets(), "library": sdk.LibraryNames(), "runtime": "wasm"}, nil
 		}),
 		"validate": handle("validate", func(_ context.Context, _ request, p *sdk.Program) (any, error) {
 			return map[string]any{"qubits": p.NumQubits(), "params": p.Params(), "observables": p.Observables(), "warnings": p.Warnings()}, nil
@@ -141,6 +143,17 @@ func main() {
 				pairs[i] = [2]float64{real(a), imag(a)}
 			}
 			return map[string]any{"amplitudes": pairs}, nil
+		}),
+		"library": handle("library", func(_ context.Context, r request, _ *sdk.Program) (any, error) {
+			c, err := sdk.Library(r.Name, r.Args)
+			if err != nil {
+				return nil, err
+			}
+			p, err := c.Program()
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"source": p.Source(), "qubits": p.NumQubits(), "parameters": p.Params(), "observables": p.Observables()}, nil
 		}),
 		"translate": handle("translate", func(_ context.Context, r request, p *sdk.Program) (any, error) {
 			code, err := p.Compile(r.Target)

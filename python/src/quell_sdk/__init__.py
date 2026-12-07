@@ -15,6 +15,7 @@ import time
 from typing import Any, Mapping, NotRequired, TypedDict, cast
 
 from .circuit import Circuit, QuellBuildError
+from .pauli import I, PauliSum, X, Y, Z
 
 SCHEMA = "quell-sdk-v1"
 LANGUAGE_VERSIONS = ("0.10.0", "0.11.0")
@@ -396,6 +397,14 @@ class QuellClient:
         return str(self._request("translate", source=self._source(program), target=target,
                                  cancel=cancel)["code"])
 
+    def library(self, name: str, **args: Any) -> str:
+        """Quell source of a library circuit: ghz(n), qft(n, inverse),
+        grover(n, marked, iterations), qaoa-maxcut(n, edges, p),
+        hardware-efficient(n, layers), phase-estimation(bits, phi),
+        trotter-ising(n, J, h, t, steps). Underscores in name are allowed."""
+        self._has("library")
+        return str(self._request("library", name=name.replace("_", "-"), args=args)["source"])
+
     def get_evidence(self, result: Execution | Conversion) -> dict[str, Any]:
         """Build a detached JSON envelope for a client result."""
         data = json.loads(json.dumps(result, allow_nan=False))
@@ -454,3 +463,8 @@ def state(program: Program | Circuit | str, **kwargs: Any) -> list[complex]:
 
 def translate(program: Program | Circuit | str, target: str, **kwargs: Any) -> str:
     return client().translate(program, target, **kwargs)
+
+
+def library(name: str, **args: Any) -> str:
+    """``quell_sdk.library("grover", n=3, marked=[5])`` with the shared client."""
+    return client().library(name, **args)

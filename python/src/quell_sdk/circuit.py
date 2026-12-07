@@ -7,6 +7,8 @@ import math
 import re
 from typing import Iterator
 
+from .pauli import PauliSum
+
 __all__ = ["Circuit", "QuellBuildError"]
 
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -164,10 +166,19 @@ class Circuit:
         outer.extend(block)
         outer.append("}")
 
-    def observable(self, name: str, expr: str) -> "Circuit":
-        """Declare a named observable, e.g. ``"-1.05 * Z(0) + 0.18 * X(0) * X(1)"``."""
+    def observable(self, name: str, expr: "str | PauliSum") -> "Circuit":
+        """Declare a named observable from a PauliSum or a Quell expression
+        such as ``"-1.05 * Z(0) + 0.18 * X(0) * X(1)"``."""
         if not _IDENT.match(name):
             raise QuellBuildError(f"observable name {name!r} is not an identifier")
+        if isinstance(expr, PauliSum):
+            bad = [q for q in expr.qubits if q >= self.num_qubits]
+            if bad:
+                raise QuellBuildError(f"observable {name} uses qubit {bad[0]} outside the circuit")
+            try:
+                expr = expr.to_quell()
+            except ValueError as exc:
+                raise QuellBuildError(str(exc)) from exc
         self._observables.append(f"observable {name} = {expr}")
         return self
 

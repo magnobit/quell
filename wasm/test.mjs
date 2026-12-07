@@ -47,6 +47,10 @@ const big = quell.sample(ghz.measureAll(), { shots: 100, seed: 2, engine: "tenso
 assert.equal(Object.keys(big.counts).length, 2);
 
 assert.equal(quell.sample(bell, { shots: 10, seed: "9007199254740993" }).seed, "9007199254740993");
+const grover = quell.library("grover", { n: 3, marked: [5] });
+const gc = quell.sample(grover.source, { shots: 1000, seed: 4 }).counts;
+const marked = Object.entries(gc).filter(([k]) => (parseInt(k, 2) & 7) === 5).reduce((a, [, v]) => a + v, 0);
+assert.ok(marked > 800, `grover hits ${marked}`);
 assert.throws(() => quell.sample("NOT QUELL\n"), QuellError);
 assert.throws(() => new Circuit(2).h(3), QuellError);
 console.log("wasm acceptance: all checks passed");
