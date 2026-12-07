@@ -740,7 +740,7 @@ quell observe <file>              Exact expectation of an `observable` on the lo
   --observable name | --param name=v | --json
 quell gradient <file>             Central-difference gradient of an expectation over PARAMs
   --observable name | --param name=v | --wrt name | --json
-quell vqe <file>                  Nelder-Mead minimisation of an expectation over PARAMs
+quell vqe <file>                  minimise an expectation over PARAMs (--optimizer nelder-mead|lbfgs|adam|gradient-descent)
   --observable name | --param name=start | --max-iter N | --json
 quell lsp                         Start the language server (LSP over stdio)
 quell pkg add <source> [version]  Add a package to quell.pkg.yml and fetch it
@@ -979,7 +979,7 @@ Use the QubitLabs simulator for algorithm development. Switch to real hardware o
 - A host `fn` has a return on every reachable path and no recursion. Lowercase `if` is either an expression (required `else`, one value per branch, exact types) or a statement inside `fn`. Only the selected branch is evaluated. A host `fn` body has no loops, assignment, async, provider calls, or I/O. Host `for` and `while` run at top level and never on the QPU. A host function cannot read a `PARAM`. A branch local may shadow an outer local, and may not reuse a `PARAM` name.
 - There is no `async` keyword and no thread, mutex, or lock syntax. Host task calls (`async`, `await`, `all`, `race`, `timeout`, `cancel`) submit through the existing QubitLabs scheduler and are not a second scheduler.
 - Observable expectation is exact on the local statevector only. Provider-native expectation is not claimed, and the statevector stops at the first `MEASURE`.
-- `quell gradient` is a central difference, not the parameter-shift rule. `quell vqe` is Nelder-Mead and can stop at a local minimum.
+- `quell gradient` defaults to a central difference; `--method` also offers parameter-shift, adjoint, reverse-adjoint and SPSA. `quell vqe` defaults to Nelder-Mead; `--optimizer lbfgs`, `adam` or `gradient-descent` use exact gradients (reverse-adjoint when every parameter sits on RX/RY/RZ/CRX/CRY/CRZ, else finite difference). Every optimiser can stop at a local minimum.
 - `WHILE` requires `MAX` between 1 and 256 and cannot nest.
 - `FOR` is parse-time unrolling, not a QPU loop.
 - Optimizer equivalence is exact for unitary circuits and unsupported or weaker once dynamic control or noise is present.

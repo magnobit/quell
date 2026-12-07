@@ -219,6 +219,14 @@ type MinOptions struct {
 	MaxIter        int     // default 400
 	Tol            float64 // default 1e-9 on the spread of simplex values
 	Step           float64 // initial simplex edge, default 0.5 radians
+	// Optimizer is nelder-mead (default), lbfgs, adam or gradient-descent.
+	Optimizer string
+	// Gradient is the derivative rule for gradient-based optimizers: auto
+	// (reverse-adjoint when eligible, else finite-difference), finite-difference,
+	// parameter-shift, adjoint or reverse-adjoint.
+	Gradient     string
+	GradTol      float64 // stop when every |dE/dθ| is below this; default 1e-7
+	LearningRate float64 // adam (default 0.05) and gradient-descent (default 0.1)
 }
 
 // MinResult is the outcome of a Minimize run. Converged is false when the
@@ -248,6 +256,12 @@ func (m *Model) Minimize(name string, start map[string]float64, opt MinOptions) 
 
 // MinimizeContext runs the shared VQE/QAOA optimizer with cooperative cancellation.
 func (m *Model) MinimizeContext(ctx context.Context, name string, start map[string]float64, opt MinOptions) (*MinResult, error) {
+	if opt.Optimizer != "" && opt.Optimizer != OptimizerNelderMead {
+		if _, err := simulate.PlanCPU(m.prog.NumQubits, 0, true, 0); err != nil {
+			return nil, err
+		}
+		return m.minimizeGradient(ctx, name, start, opt)
+	}
 	result, err := m.MinimizeWithEvaluatorContext(ctx, name, start, opt, func(ctx context.Context, values map[string]float64) (float64, error) {
 		return m.ExpectationContext(ctx, name, values)
 	})
