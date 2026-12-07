@@ -307,7 +307,7 @@ func checkNativeCPU(p *ir.Program) error {
 	if len(p.Ops) < 2 || len(p.Ops) > 128 || p.Ops[len(p.Ops)-1].Kind != ir.OpMEASURE {
 		return fmt.Errorf("native CPU requires 2..128 operations ending in one measurement")
 	}
-	if p.NoiseDepolarizing != 0 || p.NoiseAmplitudeDamping != 0 || p.NoisePhaseDamping != 0 || p.NoiseBitFlip != 0 || p.NoiseReadout != 0 {
+	if ir.HasNoise(p) {
 		return fmt.Errorf("native CPU v1 does not admit noise")
 	}
 	for _, op := range p.Ops[:len(p.Ops)-1] {

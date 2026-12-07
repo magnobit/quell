@@ -63,7 +63,7 @@ func ErrorBudgetForSource(ctx context.Context, source string, target portable.Ta
 		}
 		model.GateTargets += len(op.Qubits)
 	}
-	noiseActive := p.NoiseDepolarizing+p.NoiseAmplitudeDamping+p.NoisePhaseDamping+p.NoiseBitFlip+p.NoiseReadout > 0
+	noiseActive := ir.HasNoise(p)
 	if len(p.Host)+len(p.Funcs) > 0 {
 		model.NumericalEstablished = false
 	}
@@ -118,7 +118,16 @@ func ErrorBudgetForSource(ctx context.Context, source string, target portable.Ta
 	if model.NoiseEstablished {
 		g := p.NoiseAmplitudeDamping
 		amplitude := g/(1+math.Sqrt(1-g)) + g/2
-		traceDistance := float64(model.GateTargets)*(p.NoiseDepolarizing+p.NoiseBitFlip+p.NoisePhaseDamping+amplitude) + float64(max(1, p.NumQubits))*p.NoiseReadout
+		perTarget := p.NoiseDepolarizing + p.NoiseBitFlip + p.NoisePhaseDamping + amplitude
+		for _, r := range p.NoiseRules {
+			// Conservative: every scoped rule is charged on every gate target.
+			if r.Channel == "amplitude_damping" {
+				perTarget += r.P/(1+math.Sqrt(1-r.P)) + r.P/2
+			} else {
+				perTarget += r.P
+			}
+		}
+		traceDistance := float64(model.GateTargets)*perTarget + float64(max(1, p.NumQubits))*p.NoiseReadout
 		traceDistance = math.Min(1, traceDistance*(1+32*math.Ldexp(1, -53)*float64(model.GateTargets+max(1, p.NumQubits))))
 		model.NoiseBiasBound = 2 * norm * traceDistance
 		request.NoiseBiasBound = math.Max(request.NoiseBiasBound, model.NoiseBiasBound)

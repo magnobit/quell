@@ -651,6 +651,15 @@ Or CLI: `quell simulate file.quell --noise depolarizing=0.01 --noise amplitude_d
 
 Hardware compile targets ignore `NOISE`; it only affects local simulation.
 
+**Scoped and two-qubit noise (0.11.0).** `NOISE <channel> <p> [ON <gate> …] [AT <qubit> …]` applies a channel only after the listed core gates and only on the listed qubits. Channels: `depolarizing`, `amplitude_damping`, `phase_damping`, `bit_flip`, `phase_flip` and `depolarizing2` (one of the 15 non-identity two-qubit Paulis, each with probability p/15, on the first two qubits of multi-qubit gates). Scoped rules run after the unscoped channels, in source order. `ON` takes core gate names (standard-library gates expand into them). `readout` cannot be scoped. The trajectory and density-matrix engines apply the same rules; the density-matrix engine evaluates them exactly.
+
+```quell
+NOISE depolarizing 0.001            // every gate, every qubit
+NOISE depolarizing2 0.01 ON CNOT CZ // two-qubit gates only
+NOISE amplitude_damping 0.02 AT 3   // a weak qubit
+NOISE bit_flip 0.05 ON X AT 0 1
+```
+
 ### Local simulation engines
 
 All local engines are pure Go and need no Python packages. Pick one with `quell simulate --engine <name>` or portable `--engine <name>`.

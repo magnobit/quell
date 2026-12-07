@@ -39,6 +39,10 @@ func CanonicalBytes(p *Program) []byte {
 		writeFloatLine(&b, "noise_bit_flip", p.NoiseBitFlip)
 	}
 	writeFloatLine(&b, "noise_readout", p.NoiseReadout)
+	// Scoped rules are omitted when absent so existing hashes stay stable.
+	for _, r := range p.NoiseRules {
+		fmt.Fprintf(&b, "noise_rule=%s\n", r.String())
+	}
 	b.WriteString("ops\n")
 	writeOps(&b, p.Ops, 0)
 	return []byte(b.String())

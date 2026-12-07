@@ -177,6 +177,7 @@ func withOps(p *ir.Program, ops []ir.Op) *ir.Program {
 		NoisePhaseDamping:     p.NoisePhaseDamping,
 		NoiseBitFlip:          p.NoiseBitFlip,
 		NoiseReadout:          p.NoiseReadout,
+		NoiseRules:            p.NoiseRules,
 	}
 }
 

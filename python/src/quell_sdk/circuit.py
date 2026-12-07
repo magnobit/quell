@@ -12,7 +12,7 @@ from .pauli import PauliSum
 __all__ = ["Circuit", "QuellBuildError"]
 
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-_NOISE = ("depolarizing", "amplitude_damping", "phase_damping", "bit_flip", "readout")
+_NOISE = ("depolarizing", "amplitude_damping", "phase_damping", "bit_flip", "phase_flip", "depolarizing2", "readout")
 
 Angle = float | int | str
 
@@ -211,13 +211,26 @@ class Circuit:
         self._observables.append(f"observable {name} = {expr}")
         return self
 
-    def noise(self, channel: str, probability: float) -> "Circuit":
-        """Add a local-simulation noise channel applied after every gate."""
+    def noise(self, channel: str, probability: float, *, on: list[str] | None = None,
+              at: list[int] | None = None) -> "Circuit":
+        """Add a local-simulation noise channel applied after gates.
+
+        on limits it to those core gates (e.g. ["CNOT"]), at to those qubits;
+        depolarizing2 acts on the first two qubits of multi-qubit gates."""
         if channel not in _NOISE:
             raise QuellBuildError(f"noise channel must be one of {_NOISE}")
         if not 0 <= probability <= 1:
             raise QuellBuildError("noise probability must be in [0, 1]")
-        self._noise.append(f"NOISE {channel} {float(probability)!r}")
+        if channel == "readout" and (on or at):
+            raise QuellBuildError("readout noise cannot be scoped")
+        line = f"NOISE {channel} {float(probability)!r}"
+        if on:
+            if any(not _IDENT.match(g) for g in on):
+                raise QuellBuildError("gate names must be identifiers")
+            line += " ON " + " ".join(g.upper() for g in on)
+        if at:
+            line += " AT " + " ".join(self._qubit(q) for q in at)
+        self._noise.append(line)
         return self
 
     def append(self, quell: str) -> "Circuit":

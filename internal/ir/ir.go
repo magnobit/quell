@@ -120,6 +120,8 @@ type Program struct {
 	NoisePhaseDamping     float64
 	NoiseBitFlip          float64
 	NoiseReadout          float64
+	// NoiseRules are scoped local-simulation channels (see parser.NoiseRule).
+	NoiseRules []NoiseRule
 }
 
 // Lower converts a parsed Circuit into an IR Program.
@@ -159,6 +161,7 @@ func Lower(c *parser.Circuit) *Program {
 		NoisePhaseDamping:     c.NoisePhaseDamping,
 		NoiseBitFlip:          c.NoiseBitFlip,
 		NoiseReadout:          c.NoiseReadout,
+		NoiseRules:            append([]NoiseRule(nil), c.NoiseRules...),
 	}
 }
 
@@ -243,6 +246,7 @@ func Bind(p *Program, values map[string]float64) (*Program, error) {
 		NoisePhaseDamping:     p.NoisePhaseDamping,
 		NoiseBitFlip:          p.NoiseBitFlip,
 		NoiseReadout:          p.NoiseReadout,
+		NoiseRules:            append([]NoiseRule(nil), p.NoiseRules...),
 	}
 	ops, err := bindOps(p.Ops, values)
 	if err != nil {
@@ -374,3 +378,16 @@ func (op Op) ArgLabel(j int) string {
 	}
 	return out
 }
+
+// NoiseRule is a scoped local-simulation noise channel.
+type NoiseRule = parser.NoiseRule
+
+// HasGateNoise reports whether any channel acts after gates (unscoped
+// NOISE fields or scoped rules).
+func HasGateNoise(p *Program) bool {
+	return p.NoiseDepolarizing != 0 || p.NoiseAmplitudeDamping != 0 || p.NoisePhaseDamping != 0 || p.NoiseBitFlip != 0 || len(p.NoiseRules) > 0
+}
+
+// HasNoise reports whether the program has any local-simulation noise,
+// readout error included.
+func HasNoise(p *Program) bool { return HasGateNoise(p) || p.NoiseReadout != 0 }

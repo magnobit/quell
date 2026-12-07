@@ -183,7 +183,7 @@ func (p *PreparedProgram) Evaluate(ctx context.Context, values map[string]float6
 			return nil, fmt.Errorf("prepared exact evaluation requires terminal measurements")
 		}
 	}
-	if p.prog.NoiseDepolarizing != 0 || p.prog.NoiseAmplitudeDamping != 0 || p.prog.NoisePhaseDamping != 0 || p.prog.NoiseBitFlip != 0 || p.prog.NoiseReadout != 0 {
+	if ir.HasNoise(p.prog) {
 		return nil, fmt.Errorf("prepared exact evaluation requires noiseless input")
 	}
 	bound, err := p.Bind(values)

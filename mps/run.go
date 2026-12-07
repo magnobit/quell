@@ -64,7 +64,7 @@ func Run(ctx context.Context, p *ir.Program, opt Options) (*Result, error) {
 	if ir.NeedsBind(p) {
 		return nil, fmt.Errorf("mps: circuit has unbound parameters %v", ir.UnboundParams(p))
 	}
-	if p.NoiseDepolarizing != 0 || p.NoiseAmplitudeDamping != 0 || p.NoisePhaseDamping != 0 || p.NoiseBitFlip != 0 || p.NoiseReadout != 0 {
+	if ir.HasNoise(p) {
 		return nil, fmt.Errorf("mps: noise channels are not supported; use the density-matrix or statevector engine")
 	}
 	n := p.NumQubits

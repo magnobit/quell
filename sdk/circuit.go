@@ -294,17 +294,40 @@ func (c *Circuit) Observable(name, expr string) *Circuit {
 }
 
 // Noise adds a local-simulation noise channel after every gate:
-// depolarizing, amplitude_damping, phase_damping, bit_flip or readout.
-func (c *Circuit) Noise(channel string, p float64) *Circuit {
+// depolarizing, amplitude_damping, phase_damping, bit_flip, phase_flip,
+// depolarizing2 (two-qubit gates) or readout.
+func (c *Circuit) Noise(channel string, p float64) *Circuit { return c.NoiseOn(channel, p, nil, nil) }
+
+// NoiseOn adds a channel only after the listed core gates (all when empty)
+// and only on the listed qubits (all when empty).
+func (c *Circuit) NoiseOn(channel string, p float64, gates []string, qubits []int) *Circuit {
 	switch channel {
-	case "depolarizing", "amplitude_damping", "phase_damping", "bit_flip", "readout":
+	case "depolarizing", "amplitude_damping", "phase_damping", "bit_flip", "phase_flip", "depolarizing2", "readout":
 	default:
 		return c.fail("unknown noise channel %q", channel)
+	}
+	if channel == "readout" && (len(gates) > 0 || len(qubits) > 0) {
+		return c.fail("readout noise cannot be scoped")
 	}
 	if p < 0 || p > 1 {
 		return c.fail("noise probability %g must be in [0,1]", p)
 	}
-	c.noise = append(c.noise, fmt.Sprintf("NOISE %s %s", channel, strconv.FormatFloat(p, 'g', 17, 64)))
+	line := fmt.Sprintf("NOISE %s %s", channel, strconv.FormatFloat(p, 'g', 17, 64))
+	if len(gates) > 0 {
+		for _, g := range gates {
+			if !identRe.MatchString(g) {
+				return c.fail("gate name %q is not an identifier", g)
+			}
+		}
+		line += " ON " + strings.ToUpper(strings.Join(gates, " "))
+	}
+	if len(qubits) > 0 {
+		line += " AT"
+		for _, q := range qubits {
+			line += " " + c.qubit(q)
+		}
+	}
+	c.noise = append(c.noise, line)
 	return c
 }
 

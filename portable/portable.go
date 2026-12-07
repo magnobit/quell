@@ -196,7 +196,7 @@ func prepare(ctx context.Context, p *ir.Program, target Target) (Variant, *ir.Pr
 			c.add(Unsupported, "optimizer_binding_required", "", "bind parameters before selecting portable optimization levels")
 			return v, nil, nil
 		}
-		static := p.NoiseDepolarizing+p.NoiseAmplitudeDamping+p.NoisePhaseDamping+p.NoiseBitFlip+p.NoiseReadout == 0 && len(p.Host)+len(p.Funcs) == 0
+		static := !ir.HasNoise(p) && len(p.Host)+len(p.Funcs) == 0
 		terminal := false
 		for _, op := range p.Ops {
 			if op.Kind == ir.OpMEASURE {
@@ -229,7 +229,7 @@ func prepare(ctx context.Context, p *ir.Program, target Target) (Variant, *ir.Pr
 		if target.SamplingStrategy != "linear" && target.SamplingStrategy != "cdf" {
 			return v, nil, fmt.Errorf("unknown sampling strategy")
 		}
-		allowed := target.Engine == engine.LocalStatevector && len(target.ClassicalRegisters) == 0 && p.NoiseDepolarizing+p.NoiseAmplitudeDamping+p.NoisePhaseDamping+p.NoiseBitFlip == 0
+		allowed := target.Engine == engine.LocalStatevector && len(target.ClassicalRegisters) == 0 && !ir.HasGateNoise(p)
 		for i, op := range p.Ops {
 			switch op.Kind {
 			case ir.OpRESET, ir.OpIF, ir.OpWHILE, ir.OpSWITCH, ir.OpASSERT:
@@ -356,7 +356,7 @@ func prepare(ctx context.Context, p *ir.Program, target Target) (Variant, *ir.Pr
 		}
 		checkOperation(c, adapter, v.Device, op, path, i == len(p.Ops)-1, len(target.ClassicalRegisters) > 0)
 	}
-	noise := p.NoiseDepolarizing != 0 || p.NoiseAmplitudeDamping != 0 || p.NoisePhaseDamping != 0 || p.NoiseBitFlip != 0 || p.NoiseReadout != 0
+	noise := ir.HasNoise(p)
 	if noise && (engineKnown && contract.AdapterStatus == "implemented" && contract.Name != engine.LocalStatevector && contract.Name != engine.DensityMatrix || deviceErr == nil && profile.Topology != "none") {
 		c.add(Unsupported, "noise_unsupported", "", "requested variant cannot preserve source noise")
 	}

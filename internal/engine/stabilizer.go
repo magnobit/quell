@@ -158,7 +158,7 @@ func RunStabilizerProgramContext(ctx context.Context, p *ir.Program, shots int, 
 	if p == nil || ir.NeedsBind(p) || len(p.Ops) > 10000 || shots > 100000 {
 		return nil, fmt.Errorf("invalid or oversized stabilizer program")
 	}
-	if p.NoiseDepolarizing+p.NoiseAmplitudeDamping+p.NoisePhaseDamping+p.NoiseBitFlip+p.NoiseReadout != 0 {
+	if ir.HasNoise(p) {
 		return nil, fmt.Errorf("stabilizer portable adapter does not model noise")
 	}
 	for _, op := range p.Ops {

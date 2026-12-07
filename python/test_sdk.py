@@ -139,6 +139,14 @@ class Runtime(unittest.TestCase):
         with self.assertRaises(QuellBuildError):
             Circuit(2).exp_pauli(1.0, "XQ", 0, 1)
 
+    def test_scoped_noise(self):
+        c = Circuit(2).observable("z1", "Z(1)").noise("bit_flip", 0.2, on=["X"], at=[1]).x(0).x(1).measure_all()
+        self.assertAlmostEqual(self.client.observe(c, "z1", engine="density-matrix"), -0.6, places=12)
+        res = self.client.sample(c, shots=20000, seed=5)
+        self.assertAlmostEqual(res["counts"].get("01", 0) / 20000, 0.2, delta=0.02)
+        with self.assertRaises(QuellBuildError):
+            Circuit(1).noise("readout", 0.1, at=[0])
+
     def test_module_helpers(self):
         res = q.sample(Circuit(1).x(0).measure_all(), shots=10, seed=1)
         self.assertEqual(res["counts"], {"1": 10})

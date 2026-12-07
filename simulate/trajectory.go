@@ -98,7 +98,7 @@ func applyTrajectory(ctx context.Context, sv *StateVector, op ir.Op, creg []int,
 		if err := apply(sv, op); err != nil {
 			return err
 		}
-		noise.ApplyAfterGate(sv, op.Qubits, rng)
+		noise.ApplyAfterOp(sv, op, rng)
 	}
 	return sv.executionError()
 }

@@ -153,10 +153,15 @@ export class Circuit {
     if (!IDENT.test(name)) throw new QuellError(`observable name ${name} is not an identifier`);
     this.#obs.push(`observable ${name} = ${expr}`); return this;
   }
-  noise(channel, p) {
-    if (!["depolarizing", "amplitude_damping", "phase_damping", "bit_flip", "readout"].includes(channel)) throw new QuellError(`unknown noise channel ${channel}`);
+  /** noise("depolarizing2", 0.01, { on: ["CNOT"], at: [0, 1] }) — on/at are optional. */
+  noise(channel, p, { on = [], at = [] } = {}) {
+    if (!["depolarizing", "amplitude_damping", "phase_damping", "bit_flip", "phase_flip", "depolarizing2", "readout"].includes(channel)) throw new QuellError(`unknown noise channel ${channel}`);
     if (!(p >= 0 && p <= 1)) throw new QuellError("noise probability must be in [0, 1]");
-    this.#noise.push(`NOISE ${channel} ${p}`); return this;
+    if (channel === "readout" && (on.length || at.length)) throw new QuellError("readout noise cannot be scoped");
+    let line = `NOISE ${channel} ${p}`;
+    if (on.length) line += " ON " + on.map((g) => { if (!IDENT.test(g)) throw new QuellError(`bad gate ${g}`); return g.toUpperCase(); }).join(" ");
+    if (at.length) line += " AT " + at.map((q) => this.#q(q)).join(" ");
+    this.#noise.push(line); return this;
   }
   append(quell) { quell.trim().split("\n").forEach((l) => this.#body.push(l.trim())); return this; }
   get source() {

@@ -159,7 +159,7 @@ func verifyPrograms(ctx context.Context, a, b *ir.Program, tolerance float64) (V
 	// Host execution, dynamic channels and classical measurement destinations
 	// require other semantics; never silently strip them to obtain a proof.
 	static := func(p *ir.Program) bool {
-		if len(p.Host) > 0 || len(p.Funcs) > 0 || p.NoiseDepolarizing+p.NoiseAmplitudeDamping+p.NoisePhaseDamping+p.NoiseBitFlip+p.NoiseReadout != 0 {
+		if len(p.Host) > 0 || len(p.Funcs) > 0 || ir.HasNoise(p) {
 			return false
 		}
 		for _, o := range p.Ops {

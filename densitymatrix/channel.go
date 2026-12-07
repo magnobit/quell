@@ -187,6 +187,56 @@ type NoiseModel struct {
 	AfterGate    []Channel
 	TwoQubit     []Channel
 	ReadoutError float64
+	// Rules are scoped channels applied after AfterGate/TwoQubit, in order.
+	Rules []ScopedChannel
+}
+
+// ScopedChannel is a channel applied only after the gates and on the
+// qubits its rule selects (see parser.NoiseRule).
+type ScopedChannel struct {
+	Rule    ir.NoiseRule
+	Channel Channel // 1-qubit, or 2-qubit for depolarizing2
+}
+
+// Depolarizing2 applies one of the 15 non-identity two-qubit Paulis, each
+// with probability p/15.
+func Depolarizing2(p float64) (Channel, error) {
+	if err := checkProbability("depolarizing2", p); err != nil {
+		return Channel{}, err
+	}
+	paulis := [][]complex128{identity(2), mat2(0, 1, 1, 0), mat2(0, -1i, 1i, 0), mat2(1, 0, 0, -1)}
+	var kraus [][]complex128
+	for k := 0; k < 16; k++ {
+		a, b := paulis[k%4], paulis[k/4] // a on the first qubit (local bit 0)
+		op := make([]complex128, 16)
+		for r := 0; r < 4; r++ {
+			for col := 0; col < 4; col++ {
+				op[r*4+col] = a[(r&1)*2+(col&1)] * b[(r>>1)*2+(col>>1)]
+			}
+		}
+		w := math.Sqrt(p / 15)
+		if k == 0 {
+			w = math.Sqrt(1 - p)
+		}
+		kraus = append(kraus, scaled(w, op))
+	}
+	return NewChannel("depolarizing2", 2, kraus)
+}
+
+func ruleChannel(r ir.NoiseRule) (Channel, error) {
+	switch r.Channel {
+	case "depolarizing":
+		return Depolarizing(r.P)
+	case "amplitude_damping":
+		return AmplitudeDamping(r.P)
+	case "phase_damping", "phase_flip":
+		return PauliFlip(r.Channel, 'Z', r.P)
+	case "bit_flip":
+		return PauliFlip(r.Channel, 'X', r.P)
+	case "depolarizing2":
+		return Depolarizing2(r.P)
+	}
+	return Channel{}, fmt.Errorf("densitymatrix: unknown noise channel %q", r.Channel)
 }
 
 // FromProgram maps Quell's built-in noise fields to channels in the same order
@@ -226,6 +276,13 @@ func FromProgram(p *ir.Program, phaseFlip float64) (NoiseModel, error) {
 			return nm, err
 		}
 	}
+	for _, r := range p.NoiseRules {
+		ch, err := ruleChannel(r)
+		if err != nil {
+			return nm, err
+		}
+		nm.Rules = append(nm.Rules, ScopedChannel{Rule: r, Channel: ch})
+	}
 	if err := checkProbability("readout", p.NoiseReadout); err != nil {
 		return nm, err
 	}
@@ -234,12 +291,20 @@ func FromProgram(p *ir.Program, phaseFlip float64) (NoiseModel, error) {
 }
 
 // Active reports whether any gate channel is configured.
-func (nm NoiseModel) Active() bool { return len(nm.AfterGate) > 0 || len(nm.TwoQubit) > 0 }
+func (nm NoiseModel) Active() bool {
+	return len(nm.AfterGate) > 0 || len(nm.TwoQubit) > 0 || len(nm.Rules) > 0
+}
 
 // compiled holds the noise superoperators fused for fast application.
 type compiled struct {
 	single []complex128 // composed 4x4 superoperator of AfterGate, nil if none
 	two    []operator
+	rules  []compiledRule
+}
+
+type compiledRule struct {
+	rule ir.NoiseRule
+	op   operator
 }
 
 func (nm NoiseModel) compile() (compiled, error) {
@@ -260,7 +325,40 @@ func (nm NoiseModel) compile() (compiled, error) {
 		}
 		c.two = append(c.two, newOperator(ch.super))
 	}
+	for _, sc := range nm.Rules {
+		want := 1
+		if sc.Rule.TwoQubit() {
+			want = 2
+		}
+		if sc.Channel.Qubits != want || sc.Channel.super == nil {
+			return c, fmt.Errorf("densitymatrix: scoped channel %q must be a validated %d-qubit channel", sc.Channel.Name, want)
+		}
+		c.rules = append(c.rules, compiledRule{sc.Rule, newOperator(sc.Channel.super)})
+	}
 	return c, nil
+}
+
+// applyRules applies the scoped channels that match op (same order as the
+// trajectory simulator: rule by rule, qubit by qubit).
+func (m *Matrix) applyRules(op ir.Op, qs []int, rules []compiledRule) {
+	for _, r := range rules {
+		if !r.rule.MatchesGate(string(op.Kind)) {
+			continue
+		}
+		if r.rule.TwoQubit() {
+			if len(qs) >= 2 && r.rule.OnQubit(qs[0]) && r.rule.OnQubit(qs[1]) {
+				m.applySuper(qs[:2], r.op)
+			}
+			continue
+		}
+		seen := map[int]bool{}
+		for _, q := range qs {
+			if !seen[q] && r.rule.OnQubit(q) {
+				seen[q] = true
+				m.applySuper([]int{q}, r.op)
+			}
+		}
+	}
 }
 
 // ApplyChannel applies a validated channel to the given qubits.
@@ -291,6 +389,7 @@ func (m *Matrix) applyGate(op ir.Op, noise compiled) error {
 			s = matmul(noise.single, s, 4)
 		}
 		m.applySuper(qs, newOperator(s))
+		m.applyRules(op, qs, noise.rules)
 		return nil
 	}
 	if len(qs) == 2 {
@@ -303,6 +402,7 @@ func (m *Matrix) applyGate(op ir.Op, noise compiled) error {
 		for _, t := range noise.two {
 			m.applySuper(qs, t)
 		}
+		m.applyRules(op, qs, noise.rules)
 		return nil
 	}
 	if err := m.ApplyUnitary(qs, u); err != nil {
@@ -317,6 +417,7 @@ func (m *Matrix) applyGate(op ir.Op, noise compiled) error {
 	for _, s := range noise.two {
 		m.applySuper(qs[:2], s)
 	}
+	m.applyRules(op, qs, noise.rules)
 	return nil
 }
 

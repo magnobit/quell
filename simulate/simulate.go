@@ -626,6 +626,7 @@ func RunProgramContext(ctx context.Context, p *ir.Program, opt Options) (*Result
 		PhaseDamping:     p.NoisePhaseDamping,
 		BitFlip:          p.NoiseBitFlip,
 		ReadoutError:     p.NoiseReadout,
+		Rules:            p.NoiseRules,
 	}
 	noise = MergeNoise(noise, opt.Noise)
 	if err := noise.Validate(); err != nil {

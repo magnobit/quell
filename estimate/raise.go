@@ -33,6 +33,9 @@ func ToQuell(p *ir.Program) string {
 	if p.NoiseReadout > 0 {
 		fmt.Fprintf(&b, "NOISE readout %g\n", p.NoiseReadout)
 	}
+	for _, r := range p.NoiseRules {
+		b.WriteString(r.String() + "\n")
+	}
 	for _, op := range p.Ops {
 		b.WriteString(formatOp(op))
 		b.WriteByte('\n')

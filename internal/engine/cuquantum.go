@@ -23,7 +23,7 @@ func cuQuantumPayload(p *ir.Program, shots int, seed int64) ([]byte, error) {
 	if p == nil || p.NumQubits < 1 || p.NumQubits > 18 || shots < 1 || shots > 100000 {
 		return nil, fmt.Errorf("cuquantum requires 1..18 qubits and 1..100000 shots")
 	}
-	if ir.NeedsBind(p) || p.NoiseDepolarizing != 0 || p.NoiseAmplitudeDamping != 0 || p.NoisePhaseDamping != 0 || p.NoiseBitFlip != 0 || p.NoiseReadout != 0 {
+	if ir.NeedsBind(p) || ir.HasNoise(p) {
 		return nil, fmt.Errorf("cuquantum requires bound parameters and noiseless operations")
 	}
 	if len(p.Ops) > 10000 {

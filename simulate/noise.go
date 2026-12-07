@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"math"
 	"math/rand"
+
+	"github.com/magnobit/quell/internal/ir"
 )
 
 // NoiseModel is a stochastic (trajectory) noise channel applied during local
@@ -29,6 +31,9 @@ type NoiseModel struct {
 	// ReadoutError: after sampling a bitstring, flip each bit independently
 	// with this probability (classical SPAM / readout error).
 	ReadoutError float64
+	// Rules are scoped channels (NOISE ... ON gates AT qubits), applied
+	// after the unscoped channels, in order.
+	Rules []ir.NoiseRule
 }
 
 // Active reports whether any channel is enabled.
@@ -38,7 +43,7 @@ func (n NoiseModel) Active() bool {
 
 // GateNoise is true when a channel must run during gate application.
 func (n NoiseModel) GateNoise() bool {
-	return n.Depolarizing > 0 || n.AmplitudeDamping > 0 || n.PhaseDamping > 0 || n.BitFlip > 0 || n.PhaseFlip > 0
+	return n.Depolarizing > 0 || n.AmplitudeDamping > 0 || n.PhaseDamping > 0 || n.BitFlip > 0 || n.PhaseFlip > 0 || len(n.Rules) > 0
 }
 
 // Validate returns an error if parameters are out of [0,1].
@@ -63,6 +68,11 @@ func (n NoiseModel) Validate() error {
 	}
 	if err := check("phase_flip", n.PhaseFlip); err != nil {
 		return err
+	}
+	for _, r := range n.Rules {
+		if err := check(r.Channel, r.P); err != nil {
+			return err
+		}
 	}
 	return check("readout", n.ReadoutError)
 }
@@ -94,6 +104,68 @@ func (n NoiseModel) ApplyAfterGate(sv *StateVector, qubits []int, rng *rand.Rand
 			sv.Z(q)
 		}
 	}
+}
+
+// ApplyAfterOp applies the unscoped channels to every touched qubit, then
+// each scoped rule that matches the gate.
+func (n NoiseModel) ApplyAfterOp(sv *StateVector, op ir.Op, rng *rand.Rand) {
+	n.ApplyAfterGate(sv, op.Qubits, rng)
+	if rng == nil {
+		return
+	}
+	for _, r := range n.Rules {
+		if r.P <= 0 || !r.MatchesGate(string(op.Kind)) {
+			continue
+		}
+		if r.TwoQubit() {
+			if len(op.Qubits) >= 2 && r.OnQubit(op.Qubits[0]) && r.OnQubit(op.Qubits[1]) {
+				applyDepolarizing2(sv, op.Qubits[0], op.Qubits[1], r.P, rng)
+			}
+			continue
+		}
+		seen := map[int]bool{}
+		for _, q := range op.Qubits {
+			if q < 0 || q >= sv.N || seen[q] || !r.OnQubit(q) {
+				continue
+			}
+			seen[q] = true
+			switch r.Channel {
+			case "depolarizing":
+				applyDepolarizing(sv, q, r.P, rng)
+			case "amplitude_damping":
+				applyAmplitudeDamping(sv, q, r.P, rng)
+			case "phase_damping", "phase_flip":
+				if rng.Float64() < r.P {
+					sv.Z(q)
+				}
+			case "bit_flip":
+				if rng.Float64() < r.P {
+					sv.X(q)
+				}
+			}
+		}
+	}
+}
+
+// applyDepolarizing2 applies, with probability p, one of the 15
+// non-identity two-qubit Paulis uniformly at random.
+func applyDepolarizing2(sv *StateVector, a, b int, p float64, rng *rand.Rand) {
+	if rng.Float64() >= p {
+		return
+	}
+	k := 1 + rng.Intn(15) // Pauli index (pa, pb) in base 4, excluding (I, I)
+	pauli := func(q, which int) {
+		switch which {
+		case 1:
+			sv.X(q)
+		case 2:
+			sv.Y(q)
+		case 3:
+			sv.Z(q)
+		}
+	}
+	pauli(a, k%4)
+	pauli(b, k/4)
 }
 
 // ApplyReadout flips bits in a single-shot bitstring with probability ReadoutError.
@@ -281,5 +353,6 @@ func MergeNoise(a, b NoiseModel) NoiseModel {
 	if b.ReadoutError > 0 {
 		out.ReadoutError = b.ReadoutError
 	}
+	out.Rules = append(append([]ir.NoiseRule(nil), a.Rules...), b.Rules...)
 	return out
 }
