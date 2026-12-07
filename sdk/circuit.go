@@ -162,6 +162,16 @@ func (c *Circuit) CSWAP(control, a, b int) *Circuit {
 	return c.add("CSWAP", nil, control, a, b)
 }
 
+// MCX flips target when every control is 1 (1..8 controls, no ancillas).
+func (c *Circuit) MCX(controls []int, target int) *Circuit {
+	return c.add("MCX", nil, append(append([]int(nil), controls...), target)...)
+}
+
+// MCZ applies Z to target when every control is 1.
+func (c *Circuit) MCZ(controls []int, target int) *Circuit {
+	return c.add("MCZ", nil, append(append([]int(nil), controls...), target)...)
+}
+
 // Barrier blocks reordering (all qubits when none are listed).
 func (c *Circuit) Barrier(qs ...int) *Circuit {
 	parts := []string{"BARRIER"}

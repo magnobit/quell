@@ -21,7 +21,14 @@ var stdGateArity = map[string]GateSpec{
 	"RYY":  {2, 1},
 	"RZZ":  {2, 1},
 	"SXDG": {1, 0},
+	// Multi-controlled X and Z: MCX c1 ... cn target (variadic, n >= 1).
+	"MCX": {-1, 0},
+	"MCZ": {-1, 0},
 }
+
+// maxMultiControls bounds MCX/MCZ: the ancilla-free expansion grows
+// roughly 3^n gates.
+const maxMultiControls = 8
 
 func init() {
 	for name, spec := range stdGateArity {
@@ -121,6 +128,35 @@ func stdExpansion(inst Instruction) ([]Instruction, error) {
 		return in
 	}
 	switch inst.Gate {
+	case "MCX", "MCZ":
+		if len(q) < 2 {
+			return nil, fmt.Errorf("line %d: %s needs at least one control and a target", inst.Line, inst.Gate)
+		}
+		if len(q)-1 > maxMultiControls {
+			return nil, fmt.Errorf("line %d: %s supports at most %d controls", inst.Line, inst.Gate, maxMultiControls)
+		}
+		seen := map[int]bool{}
+		for _, x := range q {
+			if seen[x] {
+				return nil, fmt.Errorf("line %d: %s has duplicate qubit %d", inst.Line, inst.Gate, x)
+			}
+			seen[x] = true
+		}
+		idx := make([]int, len(q))
+		for i := range idx {
+			idx[i] = i
+		}
+		var out []Instruction
+		target := len(q) - 1
+		if inst.Gate == "MCZ" {
+			out = append(out, g("H", target))
+		}
+		// X = e^{i pi/2} RX(pi).
+		out = append(out, mcu(g, fixed, idx[:target], target, math.Pi/2, math.Pi)...)
+		if inst.Gate == "MCZ" {
+			out = append(out, g("H", target))
+		}
+		return out, nil
 	case "SXDG":
 		return []Instruction{g("H", 0), g("SDG", 0), g("H", 0)}, nil
 	case "CY":
@@ -152,4 +188,31 @@ func sameSourceLine(insts []Instruction) bool {
 
 func symbolicArg(inst Instruction) bool {
 	return len(inst.ArgNames) > 0 && inst.ArgNames[0] != ""
+}
+
+// mcu applies e^{i alpha} RX(theta) to target, controlled on every control
+// (Barenco et al. 1995, Lemma 7.5): with V^2 = U,
+// C^k U = C(V)[c_k] . C^{k-1}X[c_k] . C(V^dagger)[c_k] . C^{k-1}X[c_k] . C^{k-1}V.
+// A single control uses P(alpha) on the control and CRX(theta), which is
+// exact including phase.
+func mcu(g func(string, ...int) Instruction, fixed func(string, float64, int) Instruction, controls []int, target int, alpha, theta float64) []Instruction {
+	k := len(controls)
+	if k == 1 {
+		crx := g("CRX", controls[0], target)
+		crx.Args, crx.ArgNames = []float64{theta}, []string{""}
+		var out []Instruction
+		if alpha != 0 {
+			out = append(out, fixed("P", alpha, controls[0]))
+		}
+		return append(out, crx)
+	}
+	last := controls[k-1]
+	rest := controls[:k-1]
+	var out []Instruction
+	out = append(out, mcu(g, fixed, []int{last}, target, alpha/2, theta/2)...)
+	out = append(out, mcu(g, fixed, rest, last, math.Pi/2, math.Pi)...)
+	out = append(out, mcu(g, fixed, []int{last}, target, -alpha/2, -theta/2)...)
+	out = append(out, mcu(g, fixed, rest, last, math.Pi/2, math.Pi)...)
+	out = append(out, mcu(g, fixed, rest, target, alpha/2, theta/2)...)
+	return out
 }

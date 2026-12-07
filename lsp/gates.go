@@ -42,6 +42,8 @@ var gateDoc = map[string]string{
 	"RYY":     "Ising YY rotation exp(-iθ Y⊗Y/2).",
 	"RZZ":     "Ising ZZ rotation exp(-iθ Z⊗Z/2).",
 	"SXDG":    "Inverse of √X (SX†).",
+	"MCX":     "Multi-controlled X: MCX c1 … cn target (up to 8 controls, exact, no ancillas).",
+	"MCZ":     "Multi-controlled Z: MCZ c1 … cn target (up to 8 controls, exact, no ancillas).",
 	"CCX":     "Toffoli — flips the target when both controls are |1⟩.",
 	"CSWAP":   "Fredkin — swaps two qubits when the control is |1⟩.",
 	"MEASURE": "Measures one or more qubits into classical bits.",

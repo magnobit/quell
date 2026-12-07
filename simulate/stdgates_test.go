@@ -145,3 +145,44 @@ func TestStandardGatesInControlFlowAndParams(t *testing.T) {
 		t.Fatalf("counts %v", res.Counts)
 	}
 }
+
+func TestMultiControlledExact(t *testing.T) {
+	for k := 1; k <= 4; k++ {
+		n := k + 1
+		qs := make([]string, n)
+		for i := range qs {
+			qs[i] = fmt.Sprint(n - 1 - i) // reversed operand order: target is qubit 0
+		}
+		for _, gate := range []string{"MCX", "MCZ"} {
+			u := unitaryOf(t, n, gate+" "+strings.Join(qs, " "))
+			d := 1 << uint(n)
+			ctrl := (d - 1) &^ 1 // controls are qubits 1..k
+			for col := 0; col < d; col++ {
+				for row := 0; row < d; row++ {
+					want := complex(0, 0)
+					active := col&ctrl == ctrl
+					switch {
+					case !active && row == col:
+						want = 1
+					case active && gate == "MCX" && row == col^1:
+						want = 1
+					case active && gate == "MCZ" && row == col:
+						want = 1
+						if col&1 == 1 {
+							want = -1
+						}
+					}
+					if cmplx.Abs(u[row][col]-want) > 1e-10 {
+						t.Fatalf("%s with %d controls: U[%d][%d]=%v want %v", gate, k, row, col, u[row][col], want)
+					}
+				}
+			}
+		}
+	}
+	if _, err := parser.Parse("MCX 0\n"); err == nil {
+		t.Fatal("MCX without controls accepted")
+	}
+	if _, err := parser.Parse("MCX 0 1 0\n"); err == nil {
+		t.Fatal("MCX with a repeated qubit accepted")
+	}
+}

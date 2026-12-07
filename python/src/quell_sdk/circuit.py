@@ -121,6 +121,8 @@ class Circuit:
     def ccx(self, c0: int, c1: int, target: int) -> "Circuit": return self._add("CCX", (), c0, c1, target)
     toffoli = ccx
     def cswap(self, control: int, a: int, b: int) -> "Circuit": return self._add("CSWAP", (), control, a, b)
+    def mcx(self, controls: list[int], target: int) -> "Circuit": return self._add("MCX", (), *controls, target)
+    def mcz(self, controls: list[int], target: int) -> "Circuit": return self._add("MCZ", (), *controls, target)
 
     # -- measurement and control -------------------------------------------
     def barrier(self, *q: int) -> "Circuit":

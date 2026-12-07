@@ -146,7 +146,7 @@ var GateArity = map[string]GateSpec{
 	"RESET":   {1, 0},
 }
 
-const validGateNames = "H X Y Z S T SDG TDG SX SXDG RX RY RZ P U CNOT CZ CY CH CP SWAP ISWAP CRX CRY CRZ RXX RYY RZZ CCX CSWAP MEASURE BARRIER RESET IF FOR WHILE SWITCH PAR ASSERT"
+const validGateNames = "H X Y Z S T SDG TDG SX SXDG RX RY RZ P U CNOT CZ CY CH CP SWAP ISWAP CRX CRY CRZ RXX RYY RZZ CCX CSWAP MCX MCZ MEASURE BARRIER RESET IF FOR WHILE SWITCH PAR ASSERT"
 
 // simulatorMaxQubits is the maximum supported by the QubitLabs browser simulator.
 const simulatorMaxQubits = 12

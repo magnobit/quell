@@ -137,6 +137,7 @@ export class Circuit {
   rxx(a, p, q) { return this.#add("RXX", [a], p, q); } ryy(a, p, q) { return this.#add("RYY", [a], p, q); }
   rzz(a, p, q) { return this.#add("RZZ", [a], p, q); }
   ccx(a, b, t) { return this.#add("CCX", [], a, b, t); } cswap(c, a, b) { return this.#add("CSWAP", [], c, a, b); }
+  mcx(controls, t) { return this.#add("MCX", [], ...controls, t); } mcz(controls, t) { return this.#add("MCZ", [], ...controls, t); }
   reset(...q) { return this.#each("RESET", q); }
   barrier(...q) { this.#body.push(["BARRIER", ...q.map((i) => this.#q(i))].join(" ")); return this; }
   measure(...q) { this.#body.push(q.length ? ["MEASURE", ...q.map((i) => this.#q(i))].join(" ") : "MEASURE"); return this; }

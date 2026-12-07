@@ -218,6 +218,8 @@ These are expanded at parse time into exact sequences of the core gates above (e
 | RXX | `RXX θ q0 q1` | exp(-iθ X⊗X/2) |
 | RYY | `RYY θ q0 q1` | exp(-iθ Y⊗Y/2) |
 | RZZ | `RZZ θ q0 q1` | exp(-iθ Z⊗Z/2) |
+| MCX | `MCX c1 … cn target` | Multi-controlled X, 1 to 8 controls, exact without ancillas (gate count grows about 3ⁿ) |
+| MCZ | `MCZ c1 … cn target` | Multi-controlled Z, same rules |
 
 ### Three-qubit gates
 
