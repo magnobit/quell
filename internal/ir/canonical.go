@@ -70,6 +70,9 @@ func writeOps(b *strings.Builder, ops []Op, depth int) {
 		}
 		if hasNamedArgs(op.ArgNames) {
 			fmt.Fprintf(b, " argNames=%s", strings.Join(op.ArgNames, ","))
+			if len(op.ArgScale) > 0 {
+				fmt.Fprintf(b, " argScale=%s argShift=%s", joinFloats(op.ArgScale), joinFloats(op.ArgShift))
+			}
 		}
 		if op.Kind == OpIF || op.Kind == OpWHILE || op.Kind == OpASSERT || op.Kind == OpSWITCH {
 			fmt.Fprintf(b, " cond=%d,%d,%d", op.CondCbit, op.CondEq, op.CondRightBit)

@@ -110,9 +110,27 @@ func TestStandardGatesInControlFlowAndParams(t *testing.T) {
 	if math.Abs(real(sv.amp[0])-math.Cos(0.731/2)) > 1e-12 {
 		t.Fatalf("bound RYY amplitude %v", sv.amp[0])
 	}
-	if _, err := parser.Parse("PARAM theta\nCP theta 0 1\n"); err == nil || !strings.Contains(err.Error(), "numeric") {
-		t.Fatalf("expected numeric-angle error, got %v", err)
+	// A symbolic CP binds to the same unitary as the numeric gate.
+	cs, err := parser.Parse("PARAM theta\nCP theta/2 0 1\n")
+	if err != nil {
+		t.Fatal(err)
 	}
+	bp, err := ir.Bind(ir.Lower(cs), map[string]float64{"theta": 1.4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svb, _ := EvolveUnitary(bp)
+	cn, _ := parser.Parse("H 0\nH 1\nCP 0.7 0 1\n")
+	cs2, _ := parser.Parse("PARAM theta\nH 0\nH 1\nCP theta/2 0 1\n")
+	bp2, _ := ir.Bind(ir.Lower(cs2), map[string]float64{"theta": 1.4})
+	sa, _ := EvolveUnitary(ir.Lower(cn))
+	sb, _ := EvolveUnitary(bp2)
+	for i := range sa.amp {
+		if cmplx.Abs(sa.amp[i]-sb.amp[i]) > 1e-12 {
+			t.Fatalf("symbolic CP differs at %d", i)
+		}
+	}
+	_ = svb
 	// Overlap across different gates in PAR is still rejected.
 	if _, err := parser.Parse("PAR {\nRZZ 0.5 0 1\nH 1\n}\n"); err == nil {
 		t.Fatal("overlapping PAR accepted")

@@ -9,6 +9,7 @@ package ir
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/magnobit/quell/internal/host"
@@ -61,6 +62,10 @@ type Op struct {
 	Qubits   []int
 	Args     []float64
 	ArgNames []string // parallel to Args; non-empty = unbound symbolic param
+	// ArgScale and ArgShift (parallel to Args, or nil) make a symbolic angle
+	// scale*param + shift. Bind applies them; gradients use the scale.
+	ArgScale []float64
+	ArgShift []float64
 	// IF / WHILE / ASSERT classical condition:
 	// CondRightBit < 0: c[CondCbit]==CondEq (CondCbit < 0 means int(c)==CondEq).
 	// CondRightBit >= 0: c[CondCbit]==c[CondRightBit].
@@ -163,6 +168,8 @@ func lowerInst(inst parser.Instruction) Op {
 		Qubits:       append([]int(nil), inst.Qubits...),
 		Args:         append([]float64(nil), inst.Args...),
 		ArgNames:     append([]string(nil), inst.ArgNames...),
+		ArgScale:     append([]float64(nil), inst.ArgScale...),
+		ArgShift:     append([]float64(nil), inst.ArgShift...),
 		CondCbit:     inst.CondCbit,
 		CondEq:       inst.CondEq,
 		CondRightBit: inst.CondRightBit,
@@ -273,10 +280,11 @@ func bindOps(ops []Op, values map[string]float64) ([]Op, error) {
 				if j >= len(cp.Args) {
 					cp.Args = append(cp.Args, 0)
 				}
-				cp.Args[j] = v
+				cp.Args[j] = op.ArgScaleAt(j)*v + op.ArgShiftAt(j)
 				names[j] = ""
 			}
 			cp.ArgNames = nil
+			cp.ArgScale, cp.ArgShift = nil, nil
 		}
 		if op.Body != nil {
 			bodyOps, err := bindOps([]Op{*op.Body}, values)
@@ -323,4 +331,46 @@ func bindOps(ops []Op, values map[string]float64) ([]Op, error) {
 // NeedsBind reports whether the program still has symbolic angles.
 func NeedsBind(p *Program) bool {
 	return len(UnboundParams(p)) > 0
+}
+
+// ArgScaleAt is the multiplier of argument j's parameter (1 when plain).
+func (op Op) ArgScaleAt(j int) float64 {
+	if j < len(op.ArgScale) {
+		return op.ArgScale[j]
+	}
+	return 1
+}
+
+// ArgShiftAt is the constant added to argument j's scaled parameter.
+func (op Op) ArgShiftAt(j int) float64 {
+	if j < len(op.ArgShift) {
+		return op.ArgShift[j]
+	}
+	return 0
+}
+
+// ArgLabel renders argument j: a number, a parameter name, or an
+// expression such as 0.5*theta+0.785398.
+func (op Op) ArgLabel(j int) string {
+	if j >= len(op.ArgNames) || op.ArgNames[j] == "" {
+		if j < len(op.Args) {
+			return strconv.FormatFloat(op.Args[j], 'g', 6, 64)
+		}
+		return "?"
+	}
+	name, k, b := op.ArgNames[j], op.ArgScaleAt(j), op.ArgShiftAt(j)
+	out := name
+	switch k {
+	case 1:
+	case -1:
+		out = "-" + name
+	default:
+		out = strconv.FormatFloat(k, 'g', 6, 64) + "*" + name
+	}
+	if b > 0 {
+		out += "+" + strconv.FormatFloat(b, 'g', 6, 64)
+	} else if b < 0 {
+		out += strconv.FormatFloat(b, 'g', 6, 64)
+	}
+	return out
 }

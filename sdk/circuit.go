@@ -148,8 +148,8 @@ func (c *Circuit) CRZ(theta any, control, target int) *Circuit {
 	return c.add("CRZ", []any{theta}, control, target)
 }
 
-// CP is the controlled phase; its angle must be a number.
-func (c *Circuit) CP(theta float64, control, target int) *Circuit {
+// CP is the controlled phase e^{i theta} on |11>.
+func (c *Circuit) CP(theta any, control, target int) *Circuit {
 	return c.add("CP", []any{theta}, control, target)
 }
 func (c *Circuit) RXX(theta any, a, b int) *Circuit { return c.add("RXX", []any{theta}, a, b) }

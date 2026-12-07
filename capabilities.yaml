@@ -2,7 +2,7 @@
 # MVP statuses: stable, supported (bounded subset), experimental, partial, unsupported, roadmap.
 # Docs and lessons must not call a stable/supported feature roadmap,
 # and must not call roadmap/unsupported features supported.
-language_version: "0.10.0"
+language_version: "0.11.0"
 ir_version: quell-ir-v1
 compiler_version: quell-compiler-v1
 optimizer_version: quell-optimizer-v1

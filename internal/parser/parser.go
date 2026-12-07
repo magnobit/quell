@@ -18,10 +18,14 @@ import (
 
 // Instruction represents a single parsed gate operation.
 type Instruction struct {
-	Gate       string
-	Qubits     []int
-	Args       []float64
-	ArgNames   []string // parallel to Args; non-empty = unbound symbolic param
+	Gate     string
+	Qubits   []int
+	Args     []float64
+	ArgNames []string // parallel to Args; non-empty = unbound symbolic param
+	// ArgScale and ArgShift (parallel to Args, or nil) make a symbolic angle
+	// scale*param + shift, as written in expressions like theta/2 + PI.
+	ArgScale   []float64
+	ArgShift   []float64
 	QubitNames []string
 	Line       int // source line number (1-indexed) for diagnostics
 	// Classical condition for IF / WHILE / ASSERT.
@@ -100,6 +104,7 @@ type QubitDecl struct {
 // gateDef is a user-defined macro expanded at parse time (not a runtime call).
 type gateDef struct {
 	params []string
+	angles []string // angle parameters: gate name(theta, phi) a b { ... }
 	body   []string // one Quell statement per entry
 	line   int      // 1-indexed source line of the "gate NAME ... {" header
 }
@@ -816,8 +821,27 @@ func parseContext(ctx context.Context, src string, trace *macroTrace) (*Circuit,
 		}
 
 		gate := keyword
+		var angleArgs []string
+		if open := strings.Index(gate, "("); open > 0 {
+			if def, ok := gateDefs[gate[:open]]; ok && len(def.angles) > 0 {
+				joined := strings.Join(tokens, " ")
+				start := strings.Index(joined, "(")
+				end := strings.Index(joined, ")")
+				if end < start {
+					return nil, fmt.Errorf("line %d: gate %s: missing ) after angle arguments", lineNum, gate[:open])
+				}
+				for _, a := range strings.Split(joined[start+1:end], ",") {
+					angleArgs = append(angleArgs, strings.ReplaceAll(strings.TrimSpace(a), " ", ""))
+				}
+				gate = gate[:open]
+				tokens = append([]string{tokens[0][:open]}, strings.Fields(joined[end+1:])...)
+			}
+		}
 		if def, ok := gateDefs[gate]; ok {
 			trace.add(def.line, lineNum, false)
+			if len(angleArgs) != len(def.angles) {
+				return nil, fmt.Errorf("line %d: gate %s takes %d angle argument(s) in parentheses, got %d", lineNum, gate, len(def.angles), len(angleArgs))
+			}
 			callArgs := tokens[1:]
 			if len(callArgs) != len(def.params) {
 				return nil, fmt.Errorf("line %d: gate %s requires %d qubit arg(s), got %d", lineNum, gate, len(def.params), len(callArgs))
@@ -832,7 +856,11 @@ func parseContext(ctx context.Context, src string, trace *macroTrace) (*Circuit,
 				}
 				subst[p] = arg
 			}
-			expanded := expandGateBody(def.body, subst)
+			body := def.body
+			if len(def.angles) > 0 {
+				body = substituteAngles(def.body, def.angles, angleArgs)
+			}
+			expanded := expandGateBody(body, subst)
 			sub, err := ParseContext(ctx, expanded)
 			if err != nil {
 				return nil, fmt.Errorf("line %d: expanding gate %s: %w", lineNum, gate, err)
@@ -891,10 +919,14 @@ func parseContext(ctx context.Context, src string, trace *macroTrace) (*Circuit,
 			return nil, fmt.Errorf("line %d: unknown gate %q (valid gates: %s)", lineNum, gate, validGateNames)
 		}
 
-		var qubits []int
-		var qubitNames []string
+		// Each qubit operand is a group: one qubit, a whole register, a
+		// register slice q[a..b] (inclusive), or ALL (resolved once the
+		// circuit width is known).
+		var groups [][]int
+		var groupNames [][]string
 		var args []float64
 		var argNames []string
+		var argScale, argShift []float64
 
 		for _, tok := range tokens[1:] {
 			tok = strings.TrimRight(tok, ",")
@@ -907,8 +939,40 @@ func parseContext(ctx context.Context, src string, trace *macroTrace) (*Circuit,
 				if idx > maxQubit {
 					maxQubit = idx
 				}
-				qubits = append(qubits, idx)
-				qubitNames = append(qubitNames, tok)
+				groups = append(groups, []int{idx})
+				groupNames = append(groupNames, []string{tok})
+				continue
+			}
+			if strings.EqualFold(tok, "ALL") {
+				groups = append(groups, []int{allQubits})
+				groupNames = append(groupNames, []string{"ALL"})
+				continue
+			}
+			if reg, ok := regs[tok]; ok {
+				g, names := registerGroup(reg, 0, reg.Size-1)
+				if reg.Base+reg.Size-1 > maxQubit {
+					maxQubit = reg.Base + reg.Size - 1
+				}
+				groups = append(groups, g)
+				groupNames = append(groupNames, names)
+				continue
+			}
+			if m := sliceRe.FindStringSubmatch(tok); m != nil {
+				reg, ok := regs[m[1]]
+				if !ok {
+					return nil, fmt.Errorf("line %d: %q is not a qubit register", lineNum, m[1])
+				}
+				lo, _ := strconv.Atoi(m[2])
+				hi, _ := strconv.Atoi(m[3])
+				if lo > hi || hi >= reg.Size {
+					return nil, fmt.Errorf("line %d: slice %s is outside %s[0..%d]", lineNum, tok, reg.Name, reg.Size-1)
+				}
+				g, names := registerGroup(reg, lo, hi)
+				if reg.Base+hi > maxQubit {
+					maxQubit = reg.Base + hi
+				}
+				groups = append(groups, g)
+				groupNames = append(groupNames, names)
 				continue
 			}
 
@@ -917,12 +981,34 @@ func parseContext(ctx context.Context, src string, trace *macroTrace) (*Circuit,
 				if f, ok := evalAngle(tok); ok {
 					args = append(args, f)
 					argNames = append(argNames, "")
+					argScale, argShift = append(argScale, 1), append(argShift, 0)
 					continue
 				}
 				if isIdent(tok) && !isGateName(tok) {
 					args = append(args, 0)
 					argNames = append(argNames, tok)
+					argScale, argShift = append(argScale, 1), append(argShift, 0)
 					paramSet[tok] = true
+					continue
+				}
+				if strings.ContainsAny(tok, "+-*/()") {
+					a, err := parseAffine(tok)
+					if err != nil {
+						return nil, fmt.Errorf("line %d: %v", lineNum, err)
+					}
+					if a.name != "" && isGateName(a.name) {
+						return nil, fmt.Errorf("line %d: %q is a gate name, not a parameter", lineNum, a.name)
+					}
+					if a.name == "" {
+						args = append(args, a.shift)
+						argNames = append(argNames, "")
+						argScale, argShift = append(argScale, 1), append(argShift, 0)
+					} else {
+						args = append(args, 0)
+						argNames = append(argNames, a.name)
+						argScale, argShift = append(argScale, a.scale), append(argShift, a.shift)
+						paramSet[a.name] = true
+					}
 					continue
 				}
 			}
@@ -935,8 +1021,8 @@ func parseContext(ctx context.Context, src string, trace *macroTrace) (*Circuit,
 				if n > maxQubit {
 					maxQubit = n
 				}
-				qubits = append(qubits, n)
-				qubitNames = append(qubitNames, tok)
+				groups = append(groups, []int{n})
+				groupNames = append(groupNames, []string{tok})
 				continue
 			}
 
@@ -944,42 +1030,54 @@ func parseContext(ctx context.Context, src string, trace *macroTrace) (*Circuit,
 			if f, ok := evalAngle(tok); ok {
 				args = append(args, f)
 				argNames = append(argNames, "")
+				argScale, argShift = append(argScale, 1), append(argShift, 0)
 				continue
 			}
 
 			return nil, fmt.Errorf("line %d: unexpected token %q", lineNum, tok)
 		}
 
-		// Validate qubit count
-		if spec.Qubits >= 0 && len(qubits) != spec.Qubits {
-			return nil, fmt.Errorf("line %d: %s requires %d qubit(s), got %d", lineNum, gate, spec.Qubits, len(qubits))
-		}
 		// Validate angle arg count
 		if len(args) != spec.Args {
 			return nil, fmt.Errorf("line %d: %s requires %d angle argument(s), got %d — use float, PI notation, or a param name (e.g. theta)", lineNum, gate, spec.Args, len(args))
 		}
-		// Validate no duplicate qubits on multi-qubit gates (CNOT 0 0 is invalid)
-		if spec.Qubits >= 2 {
-			seen := map[int]bool{}
-			for _, q := range qubits {
-				if seen[q] {
-					return nil, fmt.Errorf("line %d: %s has duplicate qubit %d — control and target must differ", lineNum, gate, q)
-				}
-				seen[q] = true
-			}
+		if plainArgs(argScale, argShift) {
+			argScale, argShift = nil, nil
 		}
-
-		if err := chargeParseWork(frame.work); err != nil {
+		calls, err := broadcastOperands(gate, spec, groups, groupNames, lineNum)
+		if err != nil {
 			return nil, err
 		}
-		instructions = append(instructions, Instruction{
-			Gate:       gate,
-			Qubits:     qubits,
-			Args:       args,
-			ArgNames:   argNames,
-			QubitNames: qubitNames,
-			Line:       lineNum,
-		})
+		for _, call := range calls {
+			qubits, qubitNames := call.qubits, call.names
+			// Validate qubit count
+			if spec.Qubits >= 0 && len(qubits) != spec.Qubits {
+				return nil, fmt.Errorf("line %d: %s requires %d qubit(s), got %d", lineNum, gate, spec.Qubits, len(qubits))
+			}
+			// Validate no duplicate qubits on multi-qubit gates (CNOT 0 0 is invalid)
+			if spec.Qubits >= 2 {
+				seen := map[int]bool{}
+				for _, q := range qubits {
+					if seen[q] {
+						return nil, fmt.Errorf("line %d: %s has duplicate qubit %d — control and target must differ", lineNum, gate, q)
+					}
+					seen[q] = true
+				}
+			}
+			if err := chargeParseWork(frame.work); err != nil {
+				return nil, err
+			}
+			instructions = append(instructions, Instruction{
+				Gate:       gate,
+				Qubits:     qubits,
+				Args:       append([]float64(nil), args...),
+				ArgNames:   append([]string(nil), argNames...),
+				ArgScale:   append([]float64(nil), argScale...),
+				ArgShift:   append([]float64(nil), argShift...),
+				QubitNames: qubitNames,
+				Line:       lineNum,
+			})
+		}
 	}
 
 	if trace != nil {
@@ -1014,6 +1112,11 @@ func parseContext(ctx context.Context, src string, trace *macroTrace) (*Circuit,
 	nq := maxQubit + 1
 	if nq < nextNamedIdx {
 		nq = nextNamedIdx
+	}
+	if frame.depth == 1 {
+		// ALL resolves against the whole program's width, so only the
+		// outermost parse expands it (nested bodies keep the marker).
+		instructions = expandAll(instructions, max(1, nq))
 	}
 
 	warnings := validateCircuit(instructions, nq)
@@ -1053,6 +1156,36 @@ func parseContext(ctx context.Context, src string, trace *macroTrace) (*Circuit,
 // parseGateDef parses `gate name p0 p1 { body }` spanning one or more lines.
 // lineNum points at the GATE line on entry and is advanced for body lines.
 func parseGateDef(tokens []string, line string, scanner *bufio.Scanner, lineNum *int) (string, gateDef, error) {
+	// gate name(theta, phi) a b { ... }: peel off the angle parameters.
+	if m := gateAngleHeadRe.FindStringSubmatch(line); m != nil {
+		var angles []string
+		for _, a := range strings.Split(m[2], ",") {
+			a = strings.TrimSpace(a)
+			if !isIdent(a) || isGateName(a) {
+				return "", gateDef{}, fmt.Errorf("invalid gate angle parameter %q", a)
+			}
+			for _, prev := range angles {
+				if prev == a {
+					return "", gateDef{}, fmt.Errorf("gate angle parameter %q repeated", a)
+				}
+			}
+			angles = append(angles, a)
+		}
+		rest := "gate " + m[1] + " " + m[3]
+		name, def, err := parseGateDef(strings.Fields(rest), rest, scanner, lineNum)
+		if err != nil {
+			return "", gateDef{}, err
+		}
+		for _, a := range angles {
+			for _, q := range def.params {
+				if q == a {
+					return "", gateDef{}, fmt.Errorf("gate %s: %q is both an angle and a qubit parameter", name, a)
+				}
+			}
+		}
+		def.angles = angles
+		return name, def, nil
+	}
 	if len(tokens) < 2 {
 		return "", gateDef{}, fmt.Errorf("gate requires a name")
 	}

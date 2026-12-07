@@ -68,7 +68,7 @@ func projectEntry(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if manifest.Schema != 1 || manifest.Language != compile.LanguageVersion {
+	if manifest.Schema != 1 || !compile.LanguageCompatible(manifest.Language) {
 		return "", fmt.Errorf("project requires manifest schema 1 and language %s", compile.LanguageVersion)
 	}
 	if err := pkgmgr.VerifyOffline(root, manifest); err != nil {

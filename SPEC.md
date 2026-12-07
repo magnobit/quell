@@ -1,6 +1,6 @@
 # Quell Language Specification
 
-Version: 0.10.0
+Version: 0.11.0
 
 ---
 
@@ -12,7 +12,7 @@ Quell is a domain-specific language for quantum circuits and a limited amount of
 - **Human-readable**: one gate per line, plus block forms for control flow and macros.
 - **Checked**: the compiler validates arity, angles, and qubit constraints before producing output.
 
-Language version in this document is **0.10.0**. That number is not the CLI version and not the IR schema version. 0.9.0 adds host arrays, qubit registers, `quantum fn`, observables, and string interpolation in `print` / `println`. 0.10.0 lowers controlled kernels for a reversible subset and adds host task calls. `async`, `await`, `all`, `race`, `timeout`, `cancel`, and `task` are not reserved identifiers. A host function with one of those names keeps the 0.9 meaning. The scheduler builtin is used only when no such function is declared. Host `for` ranges stay inclusive.
+Language version in this document is **0.11.0**. That number is not the CLI version and not the IR schema version. 0.9.0 adds host arrays, qubit registers, `quantum fn`, observables, and string interpolation in `print` / `println`. 0.10.0 lowers controlled kernels for a reversible subset and adds host task calls. 0.11.0 adds `MEASURE ALL` and `ALL` operands, register broadcast and slices, angle expressions, gate angle parameters and standard-library gates; 0.10.0 programs are unchanged. `async`, `await`, `all`, `race`, `timeout`, `cancel`, and `task` are not reserved identifiers. A host function with one of those names keeps the 0.9 meaning. The scheduler builtin is used only when no such function is declared. Host `for` ranges stay inclusive.
 
 ### Three control-flow layers
 
@@ -106,6 +106,40 @@ Rules:
 - Mixing named and indexed qubits is supported; indices continue after the last declared name
 - Multiple names on one line (comma-separated) or across multiple `qubit` lines
 
+### ALL, registers and slices (0.11.0)
+
+```quell
+qubit q[4]
+H q            // H on q[0], q[1], q[2], q[3]
+X q[1..2]      // inclusive slice: q[1], q[2]
+CNOT q[0] q[1..3]   // CNOT q[0] q[1]; CNOT q[0] q[2]; CNOT q[0] q[3]
+RESET ALL      // every qubit of the program
+MEASURE ALL    // same as MEASURE
+```
+
+- A single-qubit gate (and `RESET`) applies to every qubit of its operand. `ALL` means every qubit of the whole program, resolved once its width is known.
+- A multi-qubit gate pairs its operands element by element. A single qubit repeats; register operands must have equal lengths.
+- `MEASURE` and `BARRIER` take every qubit listed. `ALL` cannot be mixed with other operands.
+
+### Angle expressions (0.11.0)
+
+An angle may be an expression written without spaces that is linear in at most one parameter: `theta/2`, `-theta`, `2*theta`, `PI/4*theta`, `theta+PI/2`, `0.5*(theta-PI)`. Constant expressions such as `PI/2*3` or `(1+1)/4` fold to numbers. Products or quotients of two parameters, and division by a parameter, are errors. Gradients apply the chain rule.
+
+### Gate angle parameters (0.11.0)
+
+```quell
+gate zz(theta) a b {
+  CNOT a b
+  RZ theta b
+  CNOT a b
+}
+PARAM gamma
+zz(gamma/2) 0 1
+zz(-0.8) 1 2
+```
+
+Angle arguments go in parentheses after the gate name and may be numbers, parameters or expressions.
+
 ### File imports
 
 ```quell
@@ -180,7 +214,7 @@ These are expanded at parse time into exact sequences of the core gates above (e
 | SXDG | `SXDG q` | Inverse √X (SX†) |
 | CY | `CY control target` | Controlled-Y |
 | CH | `CH control target` | Controlled-Hadamard |
-| CP | `CP θ control target` | Controlled phase: e^{iθ} on \|11⟩. θ must be numeric (a symbolic parameter needs a half angle, which parameters do not support yet) |
+| CP | `CP θ control target` | Controlled phase: e^{iθ} on \|11⟩. |
 | RXX | `RXX θ q0 q1` | exp(-iθ X⊗X/2) |
 | RYY | `RYY θ q0 q1` | exp(-iθ Y⊗Y/2) |
 | RZZ | `RZZ θ q0 q1` | exp(-iθ Z⊗Z/2) |

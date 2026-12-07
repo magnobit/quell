@@ -164,7 +164,7 @@ func fmtArgs(op ir.Op) string {
 	parts := make([]string, len(op.Args))
 	for i, a := range op.Args {
 		if i < len(op.ArgNames) && op.ArgNames[i] != "" {
-			parts[i] = op.ArgNames[i]
+			parts[i] = op.ArgLabel(i)
 			continue
 		}
 		parts[i] = fmt.Sprintf("%.4g", a)

@@ -96,6 +96,23 @@ func stdExpansion(inst Instruction) ([]Instruction, error) {
 		in := g(gate, qi)
 		in.Args = append([]float64(nil), inst.Args...)
 		in.ArgNames = append([]string(nil), inst.ArgNames...)
+		in.ArgScale = append([]float64(nil), inst.ArgScale...)
+		in.ArgShift = append([]float64(nil), inst.ArgShift...)
+		return in
+	}
+	// scaledRot is the source angle times k (a number or k*(scale*param+shift)).
+	scaledRot := func(gate string, k float64, qi int) Instruction {
+		in := g(gate, qi)
+		if !symbolicArg(inst) {
+			in.Args, in.ArgNames = []float64{k * inst.Args[0]}, []string{""}
+			return in
+		}
+		sc, sh := 1.0, 0.0
+		if len(inst.ArgScale) > 0 {
+			sc, sh = inst.ArgScale[0], inst.ArgShift[0]
+		}
+		in.Args, in.ArgNames = []float64{0}, []string{inst.ArgNames[0]}
+		in.ArgScale, in.ArgShift = []float64{k * sc}, []float64{k * sh}
 		return in
 	}
 	fixed := func(gate string, angle float64, qi int) Instruction {
@@ -103,7 +120,6 @@ func stdExpansion(inst Instruction) ([]Instruction, error) {
 		in.Args, in.ArgNames = []float64{angle}, []string{""}
 		return in
 	}
-	symbolic := len(inst.ArgNames) > 0 && inst.ArgNames[0] != ""
 	switch inst.Gate {
 	case "SXDG":
 		return []Instruction{g("H", 0), g("SDG", 0), g("H", 0)}, nil
@@ -112,11 +128,7 @@ func stdExpansion(inst Instruction) ([]Instruction, error) {
 	case "CH":
 		return []Instruction{g("S", 1), g("H", 1), g("T", 1), g("CNOT", 0, 1), g("TDG", 1), g("H", 1), g("SDG", 1)}, nil
 	case "CP":
-		if symbolic {
-			return nil, fmt.Errorf("line %d: CP needs a numeric angle; for a symbolic parameter %q use CRZ %s plus P on the control (half angle)", inst.Line, inst.ArgNames[0], inst.ArgNames[0])
-		}
-		t := inst.Args[0]
-		return []Instruction{fixed("P", t/2, 0), g("CNOT", 0, 1), fixed("P", -t/2, 1), g("CNOT", 0, 1), fixed("P", t/2, 1)}, nil
+		return []Instruction{scaledRot("P", 0.5, 0), g("CNOT", 0, 1), scaledRot("P", -0.5, 1), g("CNOT", 0, 1), scaledRot("P", 0.5, 1)}, nil
 	case "RZZ":
 		return []Instruction{g("CNOT", 0, 1), rot("RZ", 1), g("CNOT", 0, 1)}, nil
 	case "RXX":
@@ -136,4 +148,8 @@ func sameSourceLine(insts []Instruction) bool {
 		}
 	}
 	return len(insts) > 0
+}
+
+func symbolicArg(inst Instruction) bool {
+	return len(inst.ArgNames) > 0 && inst.ArgNames[0] != ""
 }

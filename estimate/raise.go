@@ -51,7 +51,7 @@ func formatOp(op ir.Op) string {
 	parts := []string{string(op.Kind)}
 	for i, a := range op.Args {
 		if i < len(op.ArgNames) && op.ArgNames[i] != "" {
-			parts = append(parts, op.ArgNames[i])
+			parts = append(parts, op.ArgLabel(i))
 		} else {
 			parts = append(parts, fmt.Sprintf("%g", a))
 		}

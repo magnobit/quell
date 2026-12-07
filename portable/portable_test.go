@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/magnobit/quell/compile"
 )
 
 const bell = "H 0\nCNOT 0 1\nMEASURE\n"
@@ -31,7 +33,7 @@ func TestCompatibilityAndIdentity(t *testing.T) {
 	}
 	a, _ := json.Marshal(first)
 	b, _ := json.Marshal(second)
-	if string(a) != string(b) || first.Schema != Schema || first.Language != "0.10.0" || first.IRSchema != "quell-ir-v1" {
+	if string(a) != string(b) || first.Schema != Schema || first.Language != compile.LanguageVersion || first.IRSchema != "quell-ir-v1" {
 		t.Fatalf("unstable plan or incorrect identity: %s", a)
 	}
 	for i, want := range []Status{Supported, RequiresLowering, Unknown, Unsupported, Supported} {

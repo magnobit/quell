@@ -109,10 +109,8 @@ class Circuit:
     def cry(self, theta: Angle, control: int, target: int) -> "Circuit": return self._add("CRY", (theta,), control, target)
     def crz(self, theta: Angle, control: int, target: int) -> "Circuit": return self._add("CRZ", (theta,), control, target)
 
-    def cp(self, theta: float, control: int, target: int) -> "Circuit":
-        """Controlled phase; the angle must be a number."""
-        if isinstance(theta, str):
-            raise QuellBuildError("cp needs a numeric angle")
+    def cp(self, theta: Angle, control: int, target: int) -> "Circuit":
+        """Controlled phase e^{i theta} on |11>."""
         return self._add("CP", (theta,), control, target)
 
     def rxx(self, theta: Angle, a: int, b: int) -> "Circuit": return self._add("RXX", (theta,), a, b)

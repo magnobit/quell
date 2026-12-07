@@ -37,7 +37,7 @@ var gateDoc = map[string]string{
 	"CRZ":     "Controlled rotation around the Z-axis.",
 	"CY":      "Controlled-Y (expands to SDG, CNOT, S on the target).",
 	"CH":      "Controlled-Hadamard (expands to core gates exactly).",
-	"CP":      "Controlled phase: adds phase e^{iθ} to |11⟩. Needs a numeric angle.",
+	"CP":      "Controlled phase: adds phase e^{iθ} to |11⟩.",
 	"RXX":     "Ising XX rotation exp(-iθ X⊗X/2).",
 	"RYY":     "Ising YY rotation exp(-iθ Y⊗Y/2).",
 	"RZZ":     "Ising ZZ rotation exp(-iθ Z⊗Z/2).",
