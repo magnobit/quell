@@ -196,6 +196,12 @@ class Runtime(unittest.TestCase):
         self.assertEqual((r["detectors"], r["observables"]), (2, 1))
         self.assertTrue(r["dem"].startswith("error("))
         self.assertIn("logical_error_rate", r["decoded"])
+        ff = ("NOISE depolarizing 0.05 ON H\nH 0\nCNOT 0 2\nMEASURE 0 -> c[0]\nIF c[0] == 1 {\n  H 1\n  Z 1\n  H 1\n}\n"
+              "MEASURE 1 -> c[1]\nMEASURE 2 -> c[2]\nDETECTOR c[0] c[1]\nDETECTOR c[0] c[2]\nOBSERVABLE_INCLUDE 0 c[0] c[1]\n")
+        e = self.client.detector_error_model(ff, shots=2000)
+        self.assertIsNone(e["dem"])
+        self.assertIn("IF branch", e["no_dem_reason"])
+        self.assertEqual(e["sampled"]["method"], "exact stabilizer simulation")
 
     def test_module_helpers(self):
         res = q.sample(Circuit(1).x(0).measure_all(), shots=10, seed=1)

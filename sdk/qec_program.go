@@ -47,6 +47,12 @@ type programQEC struct {
 	obs       [][]int
 	cbitToDet [][]int
 	cbitToObs [][]int
+	prog      *ir.Program
+	// noDEM is set when a feed-forward branch makes error propagation depend
+	// on the measured outcome (a non-Pauli branch, or noise on a conditional
+	// gate): there is no fixed detector error model, but exact stabilizer
+	// sampling still works.
+	noDEM string
 }
 
 func newProgramQEC(p *ir.Program) (*programQEC, error) {
@@ -57,12 +63,7 @@ func newProgramQEC(p *ir.Program) (*programQEC, error) {
 		return nil, fmt.Errorf("sdk: amplitude damping is not a Pauli channel; detector error models need Pauli noise")
 	}
 	g := &programQEC{nq: max(1, p.NumQubits), nc: p.Clbits(), detectors: p.Detectors, obs: p.LogicalObservables}
-	one := func(q int, x, z byte, prob float64) pauliChoice {
-		return pauliChoice{prob: prob, q: [2]int{q}, x: [2]byte{x}, z: [2]byte{z}}
-	}
-	dep1 := func(q int, p float64) pauliLocation {
-		return pauliLocation{p, []pauliChoice{one(q, 1, 0, p/3), one(q, 1, 1, p/3), one(q, 0, 1, p/3)}}
-	}
+	g.prog = p
 	var walk func(ops []ir.Op) error
 	walk = func(ops []ir.Op) error {
 		for _, op := range ops {
@@ -116,61 +117,11 @@ func newProgramQEC(p *ir.Program) (*programQEC, error) {
 				return fmt.Errorf("sdk: %s is not supported in detector error models (Clifford gates H, S, SDG, X, Y, Z, CNOT, CZ, SWAP, MEASURE and RESET only)", op.Kind)
 			}
 			po := pop{kind: op.Kind, q: op.Qubits}
-			seen := map[int]bool{}
-			for _, q := range op.Qubits {
-				if seen[q] {
-					continue
-				}
-				seen[q] = true
-				if p.NoiseDepolarizing > 0 {
-					po.noise = append(po.noise, dep1(q, p.NoiseDepolarizing))
-				}
-				if p.NoisePhaseDamping > 0 {
-					po.noise = append(po.noise, pauliLocation{p.NoisePhaseDamping, []pauliChoice{one(q, 0, 1, p.NoisePhaseDamping)}})
-				}
-				if p.NoiseBitFlip > 0 {
-					po.noise = append(po.noise, pauliLocation{p.NoiseBitFlip, []pauliChoice{one(q, 1, 0, p.NoiseBitFlip)}})
-				}
+			noise, err := gateNoise(op, p)
+			if err != nil {
+				return err
 			}
-			for _, r := range p.NoiseRules {
-				if r.P <= 0 || r.Channel == ir.MeasureFlipChannel || !r.MatchesGate(string(op.Kind)) {
-					continue
-				}
-				switch r.Channel {
-				case "amplitude_damping", ir.KrausChannel:
-					return fmt.Errorf("sdk: noise rule %s is not a Pauli channel; detector error models need Pauli noise", r.String())
-				case "depolarizing2":
-					if len(op.Qubits) >= 2 && r.OnQubit(op.Qubits[0]) && r.OnQubit(op.Qubits[1]) {
-						var ch []pauliChoice
-						for k := 1; k < 16; k++ {
-							pa, pb := k%4, k/4
-							bitsOf := func(x int) (byte, byte) {
-								return map[bool]byte{true: 1}[x == 1 || x == 2], map[bool]byte{true: 1}[x == 2 || x == 3]
-							}
-							xa, za := bitsOf(pa)
-							xb, zb := bitsOf(pb)
-							ch = append(ch, pauliChoice{prob: r.P / 15, q: [2]int{op.Qubits[0], op.Qubits[1]}, x: [2]byte{xa, xb}, z: [2]byte{za, zb}, two: true})
-						}
-						po.noise = append(po.noise, pauliLocation{r.P, ch})
-					}
-					continue
-				}
-				seen := map[int]bool{}
-				for _, q := range op.Qubits {
-					if seen[q] || !r.OnQubit(q) {
-						continue
-					}
-					seen[q] = true
-					switch r.Channel {
-					case "depolarizing":
-						po.noise = append(po.noise, dep1(q, r.P))
-					case "phase_damping", "phase_flip":
-						po.noise = append(po.noise, pauliLocation{r.P, []pauliChoice{one(q, 0, 1, r.P)}})
-					case "bit_flip":
-						po.noise = append(po.noise, pauliLocation{r.P, []pauliChoice{one(q, 1, 0, r.P)}})
-					}
-				}
-			}
+			po.noise = noise
 			g.ops = append(g.ops, po)
 		}
 		return nil
@@ -199,8 +150,78 @@ func newProgramQEC(p *ir.Program) (*programQEC, error) {
 	return g, nil
 }
 
+// gateNoise lists the Pauli fault locations after one gate, following the
+// trajectory simulator: unscoped channels on every touched qubit, then the
+// scoped rules matching the gate.
+func gateNoise(op ir.Op, p *ir.Program) ([]pauliLocation, error) {
+	one := func(q int, x, z byte, prob float64) pauliChoice {
+		return pauliChoice{prob: prob, q: [2]int{q}, x: [2]byte{x}, z: [2]byte{z}}
+	}
+	dep1 := func(q int, p float64) pauliLocation {
+		return pauliLocation{p, []pauliChoice{one(q, 1, 0, p/3), one(q, 1, 1, p/3), one(q, 0, 1, p/3)}}
+	}
+	var out []pauliLocation
+	seen := map[int]bool{}
+	for _, q := range op.Qubits {
+		if seen[q] {
+			continue
+		}
+		seen[q] = true
+		if p.NoiseDepolarizing > 0 {
+			out = append(out, dep1(q, p.NoiseDepolarizing))
+		}
+		if p.NoisePhaseDamping > 0 {
+			out = append(out, pauliLocation{p.NoisePhaseDamping, []pauliChoice{one(q, 0, 1, p.NoisePhaseDamping)}})
+		}
+		if p.NoiseBitFlip > 0 {
+			out = append(out, pauliLocation{p.NoiseBitFlip, []pauliChoice{one(q, 1, 0, p.NoiseBitFlip)}})
+		}
+	}
+	for _, r := range p.NoiseRules {
+		if r.P <= 0 || r.Channel == ir.MeasureFlipChannel || !r.MatchesGate(string(op.Kind)) {
+			continue
+		}
+		switch r.Channel {
+		case "amplitude_damping", ir.KrausChannel:
+			return nil, fmt.Errorf("sdk: noise rule %s is not a Pauli channel; detector error models need Pauli noise", r.String())
+		case "depolarizing2":
+			if len(op.Qubits) >= 2 && r.OnQubit(op.Qubits[0]) && r.OnQubit(op.Qubits[1]) {
+				var ch []pauliChoice
+				for k := 1; k < 16; k++ {
+					pa, pb := k%4, k/4
+					bitsOf := func(x int) (byte, byte) {
+						return map[bool]byte{true: 1}[x == 1 || x == 2], map[bool]byte{true: 1}[x == 2 || x == 3]
+					}
+					xa, za := bitsOf(pa)
+					xb, zb := bitsOf(pb)
+					ch = append(ch, pauliChoice{prob: r.P / 15, q: [2]int{op.Qubits[0], op.Qubits[1]}, x: [2]byte{xa, xb}, z: [2]byte{za, zb}, two: true})
+				}
+				out = append(out, pauliLocation{r.P, ch})
+			}
+			continue
+		}
+		seen := map[int]bool{}
+		for _, q := range op.Qubits {
+			if seen[q] || !r.OnQubit(q) {
+				continue
+			}
+			seen[q] = true
+			switch r.Channel {
+			case "depolarizing":
+				out = append(out, dep1(q, r.P))
+			case "phase_damping", "phase_flip":
+				out = append(out, pauliLocation{r.P, []pauliChoice{one(q, 0, 1, r.P)}})
+			case "bit_flip":
+				out = append(out, pauliLocation{r.P, []pauliChoice{one(q, 1, 0, r.P)}})
+			}
+		}
+	}
+	return out, nil
+}
+
 // feedForward accepts IF on one classical bit (c[k] == v) or on two
-// (c[a] == c[b]) whose branches apply only Pauli gates without noise.
+// (c[a] == c[b]) with Clifford branches. Pauli branches without noise keep a
+// detector error model; anything else is sampled exactly on a tableau.
 func (g *programQEC) feedForward(op ir.Op, p *ir.Program) (pop, error) {
 	po := pop{kind: ir.OpIF, condEq: op.CondEq, diffX: make([]byte, g.nq), diffZ: make([]byte, g.nq)}
 	switch {
@@ -221,31 +242,32 @@ func (g *programQEC) feedForward(op ir.Op, p *ir.Program) (pop, error) {
 		po.thenOps = []ir.Op{*op.Body}
 	}
 	po.elseOps = op.Else
-	noisy := p.NoiseDepolarizing > 0 || p.NoisePhaseDamping > 0 || p.NoiseBitFlip > 0
 	for _, branch := range [][]ir.Op{po.thenOps, po.elseOps} {
 		for _, b := range branch {
 			switch b.Kind {
 			case ir.OpBARRIER:
 				continue
 			case ir.OpX, ir.OpY, ir.OpZ:
-			default:
-				return po, fmt.Errorf("sdk: IF branches may only apply Pauli gates (X, Y, Z) in detector error models, found %s", b.Kind)
-			}
-			hit := noisy
-			for _, r := range p.NoiseRules {
-				if r.P > 0 && r.Channel != ir.MeasureFlipChannel && r.MatchesGate(string(b.Kind)) && r.OnQubit(b.Qubits[0]) {
-					hit = true
+				q := b.Qubits[0]
+				if b.Kind == ir.OpX || b.Kind == ir.OpY {
+					po.diffX[q] ^= 1
 				}
+				if b.Kind == ir.OpZ || b.Kind == ir.OpY {
+					po.diffZ[q] ^= 1
+				}
+			case ir.OpH, ir.OpS, ir.OpSDG, ir.OpCNOT, ir.OpCZ, ir.OpSWAP:
+				if g.noDEM == "" {
+					g.noDEM = fmt.Sprintf("an IF branch applies %s, so how an error spreads depends on each shot's measured outcome", b.Kind)
+				}
+			default:
+				return po, fmt.Errorf("sdk: IF branches may only apply Clifford gates (H, S, SDG, X, Y, Z, CNOT, CZ, SWAP), found %s", b.Kind)
 			}
-			if hit {
-				return po, fmt.Errorf("sdk: noise acts on the conditional %s; scope NOISE with ON so it skips gates inside IF (their execution depends on measurement results)", b.Kind)
+			noise, err := gateNoise(b, p)
+			if err != nil {
+				return po, err
 			}
-			q := b.Qubits[0]
-			if b.Kind == ir.OpX || b.Kind == ir.OpY {
-				po.diffX[q] ^= 1
-			}
-			if b.Kind == ir.OpZ || b.Kind == ir.OpY {
-				po.diffZ[q] ^= 1
+			if len(noise) > 0 && g.noDEM == "" {
+				g.noDEM = fmt.Sprintf("noise acts on the conditional %s, which runs only on some shots", b.Kind)
 			}
 		}
 	}
@@ -435,81 +457,140 @@ func (g *programQEC) sample(ctx context.Context, shots int, seed int64) (dets, o
 	return dets, obs, nil
 }
 
-// checkDeterministic runs the noiseless circuit on a stabilizer tableau
-// several times and fails if a detector or observable parity varies.
-func (g *programQEC) checkDeterministic(seed int64) error {
+// applyClifford applies one gate to the tableau.
+func applyClifford(t *engine.Tableau, op ir.Op) {
+	q := op.Qubits
+	switch op.Kind {
+	case ir.OpH:
+		t.H(q[0])
+	case ir.OpS:
+		t.S(q[0])
+	case ir.OpSDG:
+		t.S(q[0])
+		t.S(q[0])
+		t.S(q[0])
+	case ir.OpX:
+		t.X(q[0])
+	case ir.OpY:
+		t.Y(q[0])
+	case ir.OpZ:
+		t.Z(q[0])
+	case ir.OpCNOT:
+		t.CNOT(q[0], q[1])
+	case ir.OpCZ:
+		t.H(q[1])
+		t.CNOT(q[0], q[1])
+		t.H(q[1])
+	case ir.OpSWAP:
+		t.CNOT(q[0], q[1])
+		t.CNOT(q[1], q[0])
+		t.CNOT(q[0], q[1])
+	}
+}
+
+func applyPauli(t *engine.Tableau, c pauliChoice) {
+	n := 1
+	if c.two {
+		n = 2
+	}
+	for k := 0; k < n; k++ {
+		switch {
+		case c.x[k] == 1 && c.z[k] == 1:
+			t.Y(c.q[k])
+		case c.x[k] == 1:
+			t.X(c.q[k])
+		case c.z[k] == 1:
+			t.Z(c.q[k])
+		}
+	}
+}
+
+// runTableau executes the circuit once on a stabilizer tableau, with noise
+// when noisy is set, and returns the final classical register.
+func (g *programQEC) runTableau(rng *rand.Rand, noisy bool) ([]int, error) {
+	t := engine.NewTableau(g.nq)
+	creg := make([]int, g.nc)
+	fault := func(locs []pauliLocation) {
+		if !noisy {
+			return
+		}
+		for _, loc := range locs {
+			if rng.Float64() < loc.p {
+				applyPauli(t, loc.choices[rng.Intn(len(loc.choices))])
+			}
+		}
+	}
+	for _, o := range g.ops {
+		switch o.kind {
+		case ir.OpMEASURE:
+			for k, q := range o.q {
+				creg[o.cbits[k]] = t.MeasureZ(q, rng)
+				if noisy && o.flip[k] > 0 && rng.Float64() < o.flip[k] {
+					creg[o.cbits[k]] ^= 1
+				}
+			}
+		case ir.OpRESET:
+			for _, q := range o.q {
+				if t.MeasureZ(q, rng) == 1 {
+					t.X(q)
+				}
+			}
+		case ir.OpIF:
+			var ok bool
+			if len(o.condBits) == 2 {
+				ok = creg[o.condBits[0]] == creg[o.condBits[1]]
+			} else {
+				ok = creg[o.condBits[0]] == o.condEq
+			}
+			branch := o.elseOps
+			if ok {
+				branch = o.thenOps
+			}
+			for _, b := range branch {
+				if b.Kind == ir.OpBARRIER {
+					continue
+				}
+				applyClifford(t, b)
+				if noisy {
+					locs, err := gateNoise(b, g.prog)
+					if err != nil {
+						return nil, err
+					}
+					fault(locs)
+				}
+			}
+		default:
+			applyClifford(t, ir.Op{Kind: o.kind, Qubits: o.q})
+			fault(o.noise)
+		}
+	}
+	return creg, nil
+}
+
+// parities returns each detector's and observable's parity of creg.
+func (g *programQEC) parities(creg []int) []int {
+	var par []int
+	for _, bits := range append(append([][]int(nil), g.detectors...), g.obs...) {
+		v := 0
+		for _, b := range bits {
+			v ^= creg[b]
+		}
+		par = append(par, v)
+	}
+	return par
+}
+
+// reference runs the noiseless circuit several times and returns the
+// parities, failing if one varies (the annotation is not deterministic).
+func (g *programQEC) reference(seed int64) ([]int, error) {
 	rng := rand.New(rand.NewSource(seed))
 	var ref []int
 	for shot := 0; shot < 16; shot++ {
-		t := engine.NewTableau(g.nq)
-		creg := make([]int, g.nc)
-		for _, o := range g.ops {
-			switch o.kind {
-			case ir.OpH:
-				t.H(o.q[0])
-			case ir.OpS:
-				t.S(o.q[0])
-			case ir.OpSDG:
-				t.S(o.q[0])
-				t.S(o.q[0])
-				t.S(o.q[0])
-			case ir.OpX:
-				t.X(o.q[0])
-			case ir.OpY:
-				t.Y(o.q[0])
-			case ir.OpZ:
-				t.Z(o.q[0])
-			case ir.OpCNOT:
-				t.CNOT(o.q[0], o.q[1])
-			case ir.OpCZ:
-				t.H(o.q[1])
-				t.CNOT(o.q[0], o.q[1])
-				t.H(o.q[1])
-			case ir.OpSWAP:
-				t.CNOT(o.q[0], o.q[1])
-				t.CNOT(o.q[1], o.q[0])
-				t.CNOT(o.q[0], o.q[1])
-			case ir.OpMEASURE:
-				for k, q := range o.q {
-					creg[o.cbits[k]] = t.MeasureZ(q, rng)
-				}
-			case ir.OpRESET:
-				for _, q := range o.q {
-					if t.MeasureZ(q, rng) == 1 {
-						t.X(q)
-					}
-				}
-			case ir.OpIF:
-				var ok bool
-				if len(o.condBits) == 2 {
-					ok = creg[o.condBits[0]] == creg[o.condBits[1]]
-				} else {
-					ok = creg[o.condBits[0]] == o.condEq
-				}
-				branch := o.elseOps
-				if ok {
-					branch = o.thenOps
-				}
-				for _, b := range branch {
-					switch b.Kind {
-					case ir.OpX:
-						t.X(b.Qubits[0])
-					case ir.OpY:
-						t.Y(b.Qubits[0])
-					case ir.OpZ:
-						t.Z(b.Qubits[0])
-					}
-				}
-			}
+		creg, err := g.runTableau(rng, false)
+		if err != nil {
+			return nil, err
 		}
-		var par []int
-		for _, bits := range append(append([][]int(nil), g.detectors...), g.obs...) {
-			v := 0
-			for _, b := range bits {
-				v ^= creg[b]
-			}
-			par = append(par, v)
-		}
+		par := g.parities(creg)
 		if ref == nil {
 			ref = par
 			continue
@@ -517,13 +598,54 @@ func (g *programQEC) checkDeterministic(seed int64) error {
 		for i := range par {
 			if par[i] != ref[i] {
 				if i < len(g.detectors) {
-					return fmt.Errorf("sdk: DETECTOR %d is not deterministic without noise", i)
+					return nil, fmt.Errorf("sdk: DETECTOR %d is not deterministic without noise", i)
 				}
-				return fmt.Errorf("sdk: OBSERVABLE_INCLUDE %d is not deterministic without noise", i-len(g.detectors))
+				return nil, fmt.Errorf("sdk: OBSERVABLE_INCLUDE %d is not deterministic without noise", i-len(g.detectors))
 			}
 		}
 	}
-	return nil
+	return ref, nil
+}
+
+func (g *programQEC) checkDeterministic(seed int64) error {
+	_, err := g.reference(seed)
+	return err
+}
+
+// sampleExact draws noisy shots on a stabilizer tableau, one full
+// simulation per shot, and returns detection events and observable flips.
+func (g *programQEC) sampleExact(ctx context.Context, shots int, seed int64) (dets, obs [][]byte, err error) {
+	ref, err := g.reference(seed)
+	if err != nil {
+		return nil, nil, err
+	}
+	rng := rand.New(rand.NewSource(seed + 1))
+	nd := len(g.detectors)
+	for s := 0; s < shots; s++ {
+		if s&63 == 0 {
+			if err := ctx.Err(); err != nil {
+				return nil, nil, err
+			}
+		}
+		creg, err := g.runTableau(rng, true)
+		if err != nil {
+			return nil, nil, err
+		}
+		par := g.parities(creg)
+		d := make([]byte, nd)
+		o := make([]byte, len(g.obs))
+		for i := range par {
+			bit := byte(par[i] ^ ref[i])
+			if i < nd {
+				d[i] = bit
+			} else {
+				o[i-nd] = bit
+			}
+		}
+		dets = append(dets, d)
+		obs = append(obs, o)
+	}
+	return dets, obs, nil
 }
 
 // DetectorErrorModel returns the program's detector error model. The
@@ -538,6 +660,9 @@ func (p *Program) DetectorErrorModel() ([]DEMMechanism, error) {
 	if err := g.checkDeterministic(1); err != nil {
 		return nil, err
 	}
+	if g.noDEM != "" {
+		return nil, fmt.Errorf("sdk: this circuit has no fixed detector error model: %s. SampleDetectors still samples it exactly", g.noDEM)
+	}
 	return g.dem(), nil
 }
 
@@ -547,6 +672,9 @@ func (p *Program) SampleDetectors(ctx context.Context, shots int, seed int64) (d
 	g, err := newProgramQEC(p.prog)
 	if err != nil {
 		return nil, nil, err
+	}
+	if g.noDEM != "" {
+		return g.sampleExact(ctx, shots, seed)
 	}
 	if err := g.checkDeterministic(1); err != nil {
 		return nil, nil, err
@@ -558,6 +686,34 @@ func programQECFromSpec(ctx context.Context, spec QECSpec) (map[string]any, erro
 	p, err := Parse(spec.Source)
 	if err != nil {
 		return nil, err
+	}
+	if g, gerr := newProgramQEC(p.prog); gerr == nil && g.noDEM != "" {
+		// No fixed error model: report exact stabilizer-sampled statistics.
+		out := map[string]any{"detectors": len(g.detectors), "observables": len(g.obs), "clbits": g.nc, "dem": nil, "no_dem_reason": g.noDEM}
+		if spec.Shots > 0 {
+			var seed int64 = 1
+			if spec.Seed != "" {
+				if _, err := fmt.Sscan(spec.Seed, &seed); err != nil {
+					return nil, fmt.Errorf("sdk: seed must be a decimal integer")
+				}
+			}
+			dets, obs, err := g.sampleExact(ctx, spec.Shots, seed)
+			if err != nil {
+				return nil, err
+			}
+			rates := make([]float64, len(g.detectors))
+			flips := make([]float64, len(g.obs))
+			for s := range dets {
+				for i, b := range dets[s] {
+					rates[i] += float64(b) / float64(spec.Shots)
+				}
+				for i, b := range obs[s] {
+					flips[i] += float64(b) / float64(spec.Shots)
+				}
+			}
+			out["sampled"] = map[string]any{"shots": spec.Shots, "method": "exact stabilizer simulation", "detection_rates": rates, "observable_flip_rates": flips}
+		}
+		return out, nil
 	}
 	dem, err := p.DetectorErrorModel()
 	if err != nil {
@@ -610,6 +766,9 @@ func (p *Program) LogicalErrorRate(ctx context.Context, shots int, seed int64) (
 	}
 	if err := g.checkDeterministic(seed); err != nil {
 		return nil, err
+	}
+	if g.noDEM != "" {
+		return nil, fmt.Errorf("sdk: this circuit has no fixed detector error model, so it cannot be decoded: %s. SampleDetectors samples it exactly", g.noDEM)
 	}
 	dem := g.dem()
 	res := &DecodedResult{Shots: shots, Detectors: len(g.detectors), Observables: len(g.obs), Mechanisms: len(dem)}

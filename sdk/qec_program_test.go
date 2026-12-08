@@ -235,8 +235,9 @@ OBSERVABLE_INCLUDE 0 c[2]
 		t.Fatalf("teleported bit error: DEM %.4f, simulator %.4f, frame sampler %.4f", pred, got, frame)
 	}
 	for _, tc := range []struct{ src, want string }{
-		{"NOISE depolarizing 0.01\nMEASURE 0 -> c[0]\nIF c[0] == 1 {\n X 1\n}\nMEASURE 1 -> c[1]\nDETECTOR c[1]\n", "conditional"},
-		{"MEASURE 0 -> c[0]\nIF c[0] == 1 {\n H 1\n}\nMEASURE 1 -> c[1]\nDETECTOR c[1]\n", "Pauli"},
+		{"NOISE depolarizing 0.01\nMEASURE 0 -> c[0]\nIF c[0] == 1 {\n X 1\n}\nMEASURE 1 -> c[1]\nDETECTOR c[1]\n", "no fixed detector error model"},
+		{"X 1\nMEASURE 0 -> c[0]\nIF c[0] == 1 {\n H 1\n}\nMEASURE 1 -> c[1]\nDETECTOR c[1]\n", "no fixed detector error model"},
+		{"MEASURE 0 -> c[0]\nIF c[0] == 1 {\n RX 0.2 1\n}\nMEASURE 1 -> c[1]\nDETECTOR c[1]\n", "Clifford"},
 	} {
 		p, err := sdk.Parse(tc.src)
 		if err != nil {
@@ -244,6 +245,65 @@ OBSERVABLE_INCLUDE 0 c[2]
 		}
 		if _, err := p.DetectorErrorModel(); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Fatalf("%q: %v", tc.src, err)
+		}
+	}
+}
+
+// A feed-forward branch built from non-Pauli Clifford gates (H S S H = X),
+// with noise on those conditional gates, has no fixed DEM; exact stabilizer
+// sampling must agree with state-vector trajectories.
+func TestCliffordFeedForwardExactSampling(t *testing.T) {
+	src := `NOISE depolarizing 0.03 ON H S
+NOISE depolarizing2 0.02 ON CNOT
+H 0
+CNOT 0 3
+MEASURE 0 -> c[0]
+IF c[0] == 1 {
+  H 1
+  S 1
+  S 1
+  H 1
+}
+CNOT 1 2
+MEASURE 1 -> c[1]
+MEASURE 2 -> c[2]
+MEASURE 3 -> c[3]
+DETECTOR c[0] c[1]
+DETECTOR c[1] c[2]
+DETECTOR c[0] c[3]
+OBSERVABLE_INCLUDE 0 c[1] c[2]
+`
+	p, err := sdk.Parse(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.DetectorErrorModel(); err == nil || !strings.Contains(err.Error(), "no fixed detector error model") {
+		t.Fatalf("expected no-DEM error, got %v", err)
+	}
+	const shots = 40000
+	dets, _, err := p.SampleDetectors(ctx, shots, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _ := parser.Parse(src)
+	res, err := simulate.RunProgramOpts(ir.Lower(c), simulate.Options{Shots: shots, Seed: 12, CaptureClassical: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for d, bits := range c.Detectors {
+		exact, traj := 0.0, 0.0
+		for s := range dets {
+			exact += float64(dets[s][d]) / shots
+		}
+		for reg, n := range res.ClassicalCounts {
+			v := 0
+			for _, b := range bits {
+				v ^= int(reg[len(reg)-1-b] - '0')
+			}
+			traj += float64(v*n) / shots
+		}
+		if exact < 0.003 || math.Abs(exact-traj) > 5*math.Sqrt(traj/shots)+2e-3 {
+			t.Fatalf("detector %d: exact stabilizer %.4f, trajectories %.4f", d, exact, traj)
 		}
 	}
 }
