@@ -170,6 +170,10 @@ class Runtime(unittest.TestCase):
         self.assertEqual(set(res["counts"]), {"00", "11"})
         with self.assertRaises(q.QuellBuildError):
             Circuit(1).unitary([[1, 0, 0], [0, 1, 0]], 0)
+        g = 0.36
+        ad = [[[1, 0], [0, (1 - g) ** 0.5]], [[0, g ** 0.5], [0, 0]]]
+        c = Circuit(1).kraus_noise(ad, on=["X"]).x(0).observable("z", "Z(0)").measure_all()
+        self.assertAlmostEqual(self.client.observe(c, "z", engine="density-matrix"), 1 - 2 * 0.64, places=12)
 
     def test_qec(self):
         code = self.client.qec("surface", 3)

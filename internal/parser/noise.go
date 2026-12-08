@@ -23,7 +23,16 @@ type NoiseRule struct {
 	P       float64
 	Gates   []string
 	Qubits  []int
+	// Name and Kraus are set for a user channel (Channel "kraus"): the
+	// KRAUS declaration's name and its operators, each d*d row-major with
+	// d = 2 (one qubit) or 4 (two qubits; basis index bit0 + 2*bit1 for the
+	// gate's first and second qubit). P is 1.
+	Name  string         `json:",omitempty"`
+	Kraus [][]complex128 `json:"-"` // complex values have no JSON form; see KrausDecl
 }
+
+// KrausChannel is the Channel of a user-declared Kraus rule.
+const KrausChannel = "kraus"
 
 // NoiseChannels lists the channels a NoiseRule may use.
 var NoiseChannels = []string{"depolarizing", "amplitude_damping", "phase_damping", "bit_flip", "phase_flip", "depolarizing2"}
@@ -55,12 +64,18 @@ func (r NoiseRule) OnQubit(q int) bool {
 }
 
 // TwoQubit reports whether the channel acts on qubit pairs.
-func (r NoiseRule) TwoQubit() bool { return r.Channel == "depolarizing2" }
+func (r NoiseRule) TwoQubit() bool {
+	return r.Channel == "depolarizing2" || r.Channel == KrausChannel && len(r.Kraus) > 0 && len(r.Kraus[0]) == 16
+}
 
 // String renders the rule as a NOISE directive.
 func (r NoiseRule) String() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "NOISE %s %s", r.Channel, strconv.FormatFloat(r.P, 'g', -1, 64))
+	if r.Channel == KrausChannel {
+		fmt.Fprintf(&b, "NOISE %s", r.Name)
+	} else {
+		fmt.Fprintf(&b, "NOISE %s %s", r.Channel, strconv.FormatFloat(r.P, 'g', -1, 64))
+	}
 	if len(r.Gates) > 0 {
 		b.WriteString(" ON " + strings.Join(r.Gates, " "))
 	}
@@ -142,4 +157,232 @@ func parseNoiseRule(model string, rate float64, scope []string, named map[string
 		return NoiseRule{}, fmt.Errorf("line %d: NOISE ON/AT needs at least one gate or qubit", line)
 	}
 	return r, nil
+}
+
+// KrausDecl renders a user channel's KRAUS declaration ("" for built-ins).
+func (r NoiseRule) KrausDecl() string {
+	if r.Channel != KrausChannel {
+		return ""
+	}
+	d := 2
+	if r.TwoQubit() {
+		d = 4
+	}
+	mats := make([]string, len(r.Kraus))
+	for k, op := range r.Kraus {
+		rows := make([]string, d)
+		for i := 0; i < d; i++ {
+			es := make([]string, d)
+			for j := 0; j < d; j++ {
+				v := op[i*d+j]
+				es[j] = fmt.Sprintf("(%s + %si)", strconv.FormatFloat(real(v), 'g', 17, 64), strconv.FormatFloat(imag(v), 'g', 17, 64))
+			}
+			rows[i] = "[" + strings.Join(es, ", ") + "]"
+		}
+		mats[k] = "[" + strings.Join(rows, ", ") + "]"
+	}
+	return fmt.Sprintf("KRAUS %s = [%s]", r.Name, strings.Join(mats, ", "))
+}
+
+// TraceDistanceBound is an upper bound on max_rho ||E(rho) - rho||_tr / 2
+// for one application of the rule's channel (exact for the built-in
+// Pauli channels' p; 1 is always a valid bound). For a Kraus channel it
+// uses, for the best choice of K0 and c = tr(K0)/d,
+// ||E - id|| <= ||K0 - cI||(1 + |c|) + ||c|^2 - 1| + ||I - K0^dagger K0||,
+// with Frobenius norms bounding operator norms.
+func (r NoiseRule) TraceDistanceBound() float64 {
+	switch r.Channel {
+	case "amplitude_damping":
+		return math.Min(1, r.P/(1+math.Sqrt(1-r.P))+r.P/2)
+	case KrausChannel:
+	default:
+		return math.Min(1, r.P)
+	}
+	d := 2
+	if r.TwoQubit() {
+		d = 4
+	}
+	best := 2.0
+	for _, k0 := range r.Kraus {
+		var tr complex128
+		for i := 0; i < d; i++ {
+			tr += k0[i*d+i]
+		}
+		c := tr / complex(float64(d), 0)
+		diff, gram := 0.0, 0.0
+		for i := 0; i < d; i++ {
+			for j := 0; j < d; j++ {
+				v := k0[i*d+j]
+				if i == j {
+					v -= c
+				}
+				diff += real(v)*real(v) + imag(v)*imag(v)
+				var g complex128
+				for m := 0; m < d; m++ {
+					g += complex(real(k0[m*d+i]), -imag(k0[m*d+i])) * k0[m*d+j]
+				}
+				if i == j {
+					g--
+				}
+				gram += real(g)*real(g) + imag(g)*imag(g)
+			}
+		}
+		ac := math.Hypot(real(c), imag(c))
+		bound := math.Sqrt(diff)*(1+ac) + math.Abs(ac*ac-1) + math.Sqrt(gram)
+		best = math.Min(best, bound)
+	}
+	return math.Min(1, best/2)
+}
+
+// parseKrausDecl parses `KRAUS name = [[[...]], [[...]], ...]`: one to
+// d^2 operators, each 2x2 (one qubit) or 4x4 (two qubits). The operators
+// must satisfy sum K^dagger K = I to within 1e-4; they are then rescaled
+// to make the channel exactly trace preserving.
+func parseKrausDecl(line string, lines []string, idx *int) (NoiseRule, error) {
+	eq := strings.Index(line, "=")
+	head := strings.Fields(line)
+	if eq < 0 || len(head) < 2 {
+		return NoiseRule{}, fmt.Errorf("KRAUS needs a name and `= [[[...]], ...]`")
+	}
+	head = strings.Fields(line[:eq])
+	if len(head) != 2 {
+		return NoiseRule{}, fmt.Errorf("KRAUS takes a name only (KRAUS name = [[[a, b], [c, d]], ...]); the qubit count follows from the matrix size")
+	}
+	name := strings.ToUpper(head[1])
+	if !isIdent(name) || canonicalNoiseChannel(strings.ToLower(name)) != "" || strings.EqualFold(name, "readout") {
+		return NoiseRule{}, fmt.Errorf("invalid or reserved channel name %q", head[1])
+	}
+	text := line[eq+1:]
+	for bracketDepth(text) > 0 && *idx < len(lines) {
+		text += " " + stripComment(lines[*idx])
+		*idx++
+	}
+	text = strings.TrimSpace(text)
+	if !strings.HasPrefix(text, "[") || !strings.HasSuffix(text, "]") || bracketDepth(text) != 0 {
+		return NoiseRule{}, fmt.Errorf("KRAUS %s: write a list of matrices [[[a, b], [c, d]], [[...]]]", name)
+	}
+	inner := strings.TrimSpace(text[1 : len(text)-1])
+	var mats [][][]complex128
+	for len(inner) > 0 {
+		depth, end := 0, -1
+		for i, ch := range inner {
+			if ch == '[' {
+				depth++
+			} else if ch == ']' {
+				depth--
+				if depth == 0 {
+					end = i
+					break
+				}
+			}
+		}
+		if inner[0] != '[' || end < 0 {
+			return NoiseRule{}, fmt.Errorf("KRAUS %s: write a list of matrices [[[a, b], [c, d]], [[...]]]", name)
+		}
+		m, err := parseMatrix(inner[:end+1])
+		if err != nil {
+			return NoiseRule{}, fmt.Errorf("KRAUS %s: %w", name, err)
+		}
+		mats = append(mats, m)
+		inner = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(inner[end+1:]), ","))
+	}
+	if len(mats) == 0 {
+		return NoiseRule{}, fmt.Errorf("KRAUS %s: no operators", name)
+	}
+	d := len(mats[0])
+	if d != 2 && d != 4 {
+		return NoiseRule{}, fmt.Errorf("KRAUS %s: operators must be 2x2 or 4x4", name)
+	}
+	if len(mats) > d*d {
+		return NoiseRule{}, fmt.Errorf("KRAUS %s: at most %d operators for %d qubit(s)", name, d*d, d/2)
+	}
+	ops := make([][]complex128, len(mats))
+	for k, m := range mats {
+		if len(m) != d {
+			return NoiseRule{}, fmt.Errorf("KRAUS %s: all operators must be %dx%d", name, d, d)
+		}
+		ops[k] = make([]complex128, d*d)
+		for i, row := range m {
+			if len(row) != d {
+				return NoiseRule{}, fmt.Errorf("KRAUS %s: all operators must be %dx%d", name, d, d)
+			}
+			copy(ops[k][i*d:], row)
+		}
+	}
+	s := krausGram(ops, d)
+	dev := 0.0
+	for i := 0; i < d; i++ {
+		for j := 0; j < d; j++ {
+			v := s[i*d+j]
+			if i == j {
+				v--
+			}
+			dev = math.Max(dev, math.Hypot(real(v), imag(v)))
+		}
+	}
+	if dev > unitaryTol {
+		return NoiseRule{}, fmt.Errorf("KRAUS %s: operators are not trace preserving (max |sum K^dagger K - I| = %.2g)", name, dev)
+	}
+	// K <- K S^(-1/2) (Newton-Schulz), so sum K^dagger K = I exactly.
+	y := make([]complex128, d*d)
+	for i := 0; i < d; i++ {
+		y[i*d+i] = 1
+	}
+	for it := 0; it < 30 && dev > 1e-13; it++ { // already exact: keep the bits (round trips)
+		syy := cmatmul(s, cmatmul(y, y, d), d)
+		next := make([]complex128, d*d)
+		for i := range next {
+			next[i] = -syy[i]
+		}
+		for i := 0; i < d; i++ {
+			next[i*d+i] += 3
+		}
+		y = cmatmul(y, next, d)
+		for i := range y {
+			y[i] /= 2
+		}
+	}
+	for k := range ops {
+		ops[k] = cmatmul(ops[k], y, d)
+	}
+	return NoiseRule{Channel: KrausChannel, P: 1, Name: name, Kraus: ops}, nil
+}
+
+func krausGram(ops [][]complex128, d int) []complex128 {
+	s := make([]complex128, d*d)
+	for _, op := range ops {
+		for i := 0; i < d; i++ {
+			for j := 0; j < d; j++ {
+				for m := 0; m < d; m++ {
+					s[i*d+j] += complex(real(op[m*d+i]), -imag(op[m*d+i])) * op[m*d+j]
+				}
+			}
+		}
+	}
+	return s
+}
+
+func cmatmul(a, b []complex128, d int) []complex128 {
+	out := make([]complex128, d*d)
+	for i := 0; i < d; i++ {
+		for k := 0; k < d; k++ {
+			if a[i*d+k] == 0 {
+				continue
+			}
+			for j := 0; j < d; j++ {
+				out[i*d+j] += a[i*d+k] * b[k*d+j]
+			}
+		}
+	}
+	return out
+}
+
+// scopeKraus applies ON/AT scope tokens to a declared channel.
+func scopeKraus(base NoiseRule, scope []string, named map[string]int, line int) (NoiseRule, error) {
+	r, err := parseNoiseRule("depolarizing", 0, scope, named, line)
+	if err != nil {
+		return NoiseRule{}, err
+	}
+	base.Gates, base.Qubits = r.Gates, r.Qubits
+	return base, nil
 }

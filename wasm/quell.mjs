@@ -107,7 +107,7 @@ const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 /** Build a Quell program with method calls. Angles: numbers or parameter names. */
 export class Circuit {
-  #n; #params = new Set(); #obs = []; #noise = []; #defs = []; #body = []; #max = -1;
+  #n; #params = new Set(); #obs = []; #noise = []; #defs = []; #channels = []; #body = []; #max = -1;
   constructor(numQubits) {
     if (!Number.isInteger(numQubits) || numQubits < 1) throw new QuellError("a circuit needs at least one qubit");
     this.#n = numQubits;
@@ -190,11 +190,29 @@ export class Circuit {
     if (at.length) line += " AT " + at.map((q) => this.#q(q)).join(" ");
     this.#noise.push(line); return this;
   }
+  /** Custom Kraus channel: ops are 2x2 or 4x4 matrices of numbers or [re, im]
+   * pairs; applied after gates like noise(): krausNoise(ops, { on, at }). */
+  krausNoise(ops, { on = [], at = [] } = {}) {
+    const d = ops.length ? ops[0].length : 0;
+    if (d !== 2 && d !== 4) throw new QuellError("Kraus operators must be 2x2 or 4x4");
+    if (ops.some((m) => m.length !== d || m.some((r) => r.length !== d))) throw new QuellError(`Kraus operators must all be ${d}x${d}`);
+    const num = (x) => { if (!Number.isFinite(x)) throw new QuellError("Kraus entries must be finite"); return String(x); };
+    const lit = "[" + ops.map((m) => "[" + m.map((r) => "[" + r.map((e) => Array.isArray(e) ? `(${num(e[0])} + ${num(e[1])}i)` : `(${num(e)} + 0i)`).join(", ") + "]").join(", ") + "]").join(", ") + "]";
+    let h = 0x811c9dc5; for (const ch of lit) { h ^= ch.charCodeAt(0); h = Math.imul(h, 0x01000193) >>> 0; }
+    let h2 = 0x9747b28c; for (const ch of lit) { h2 = Math.imul(h2 ^ ch.charCodeAt(0), 0x5bd1e995) >>> 0; }
+    const name = "KRAUS_" + h.toString(16).padStart(8, "0") + h2.toString(16).padStart(8, "0");
+    const decl = `KRAUS ${name} = ${lit}`;
+    if (!this.#channels.includes(decl)) this.#channels.push(decl);
+    let line = `NOISE ${name}`;
+    if (on.length) line += " ON " + on.map((g) => { if (!IDENT.test(g)) throw new QuellError(`bad gate ${g}`); return g.toUpperCase(); }).join(" ");
+    if (at.length) line += " AT " + at.map((q) => this.#q(q)).join(" ");
+    this.#noise.push(line); return this;
+  }
   append(quell) { quell.trim().split("\n").forEach((l) => this.#body.push(l.trim())); return this; }
   get source() {
     const lines = [];
     if (this.#params.size) lines.push("PARAM " + [...this.#params].sort().join(", "));
-    lines.push(...this.#obs, ...this.#noise, ...this.#defs);
+    lines.push(...this.#obs, ...this.#channels, ...this.#noise, ...this.#defs);
     if (this.#max < this.#n - 1) lines.push(`BARRIER ${this.#n - 1}`);
     lines.push(...this.#body);
     return lines.join("\n") + "\n";

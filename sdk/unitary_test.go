@@ -44,6 +44,20 @@ func TestUnitaryBuilder(t *testing.T) {
 	if math.Abs(cmplx.Abs(amp[0])-1) > 1e-12 {
 		t.Fatalf("U U^dagger |00> = %v", amp)
 	}
+	// Custom Kraus amplitude damping (gamma = 0.36) after X: P(1) = 0.64.
+	g := 0.36
+	ad := [][][]complex128{{{1, 0}, {0, complex(math.Sqrt(1-g), 0)}}, {{0, complex(math.Sqrt(g), 0)}, {0, 0}}}
+	kp, err := sdk.NewCircuit(1).KrausNoise(ad, []string{"X"}, nil).X(0).MeasureAll().Program()
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := kp.Sample(ctx, sdk.RunOptions{Engine: "density-matrix", Shots: 1, Seed: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if math.Abs(res.Probabilities[1]-0.64) > 1e-12 {
+		t.Fatalf("kraus P(1) = %v", res.Probabilities)
+	}
 	if _, err := sdk.NewCircuit(1).Unitary([][]complex128{{1, 1}, {0, 1}}, 0).Program(); err == nil {
 		t.Fatal("non-unitary accepted")
 	}

@@ -15,10 +15,10 @@ import (
 // grows as 4^n two-level rotations.
 const MaxUnitaryQubits = 3
 
-// unitaryTol is how far from unitary a declared matrix may be (typed
-// decimals such as 0.7071 are accepted); the matrix is then made exactly
-// unitary by Gram-Schmidt before it is decomposed.
-const unitaryTol = 1e-6
+// unitaryTol is how far from unitary (or trace preserving) a declared
+// matrix may be, so typed decimals such as 0.7071 are accepted; it is
+// then made exact (Gram-Schmidt, or K S^(-1/2) for Kraus operators).
+const unitaryTol = 1e-4
 
 // parseUnitaryDecl parses `UNITARY name q0 [q1 [q2]] = [[...], ...]`, where
 // the matrix may continue over following lines until its brackets close.

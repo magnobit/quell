@@ -235,6 +235,12 @@ func ruleChannel(r ir.NoiseRule) (Channel, error) {
 		return PauliFlip(r.Channel, 'X', r.P)
 	case "depolarizing2":
 		return Depolarizing2(r.P)
+	case ir.KrausChannel:
+		q := 1
+		if r.TwoQubit() {
+			q = 2
+		}
+		return NewChannel(r.Name, q, r.Kraus)
 	}
 	return Channel{}, fmt.Errorf("densitymatrix: unknown noise channel %q", r.Channel)
 }

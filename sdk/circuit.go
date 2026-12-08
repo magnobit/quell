@@ -26,6 +26,7 @@ type Circuit struct {
 	observables []string
 	noise       []string
 	defs        []string // UNITARY declarations
+	channels    []string // KRAUS declarations
 	body        []string
 	maxUsed     int
 	err         error
@@ -377,6 +378,62 @@ func (c *Circuit) NoiseOn(channel string, p float64, gates []string, qubits []in
 	return c
 }
 
+// KrausNoise adds a custom channel from its Kraus operators (each 2x2 for
+// one qubit or 4x4 for two, basis index sum(bit_j << j)), applied like
+// NoiseOn after the listed gates and on the listed qubits. Two-qubit
+// channels act on the first two qubits of multi-qubit gates. sum K^dagger K
+// must be the identity. Density-matrix and trajectory engines support it.
+func (c *Circuit) KrausNoise(ops [][][]complex128, gates []string, qubits []int) *Circuit {
+	if len(ops) == 0 {
+		return c.fail("KrausNoise needs at least one operator")
+	}
+	d := len(ops[0])
+	if d != 2 && d != 4 {
+		return c.fail("Kraus operators must be 2x2 or 4x4")
+	}
+	mats := make([]string, len(ops))
+	for k, m := range ops {
+		if len(m) != d {
+			return c.fail("Kraus operators must all be %dx%d", d, d)
+		}
+		rows := make([]string, d)
+		for i, r := range m {
+			if len(r) != d {
+				return c.fail("Kraus operators must all be %dx%d", d, d)
+			}
+			es := make([]string, d)
+			for j, e := range r {
+				es[j] = fmt.Sprintf("(%.17g + %.17gi)", real(e), imag(e))
+			}
+			rows[i] = "[" + strings.Join(es, ", ") + "]"
+		}
+		mats[k] = "[" + strings.Join(rows, ", ") + "]"
+	}
+	lit := "[" + strings.Join(mats, ", ") + "]"
+	sum := sha256.Sum256([]byte(lit))
+	name := "KRAUS_" + hex.EncodeToString(sum[:5])
+	if decl := "KRAUS " + name + " = " + lit; !contains(c.channels, decl) {
+		c.channels = append(c.channels, decl)
+	}
+	line := "NOISE " + name
+	if len(gates) > 0 {
+		for _, g := range gates {
+			if !identRe.MatchString(g) {
+				return c.fail("gate name %q is not an identifier", g)
+			}
+		}
+		line += " ON " + strings.ToUpper(strings.Join(gates, " "))
+	}
+	if len(qubits) > 0 {
+		line += " AT"
+		for _, q := range qubits {
+			line += " " + c.qubit(q)
+		}
+	}
+	c.noise = append(c.noise, line)
+	return c
+}
+
 // Append adds raw Quell lines (for features without a builder method).
 func (c *Circuit) Append(quell string) *Circuit {
 	for _, line := range strings.Split(strings.TrimSpace(quell), "\n") {
@@ -398,6 +455,9 @@ func (c *Circuit) Source() (string, error) {
 	}
 	for _, o := range c.observables {
 		b.WriteString(o + "\n")
+	}
+	for _, k := range c.channels {
+		b.WriteString(k + "\n")
 	}
 	for _, nz := range c.noise {
 		b.WriteString(nz + "\n")

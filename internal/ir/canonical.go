@@ -42,6 +42,9 @@ func CanonicalBytes(p *Program) []byte {
 	// Scoped rules are omitted when absent so existing hashes stay stable.
 	for _, r := range p.NoiseRules {
 		fmt.Fprintf(&b, "noise_rule=%s\n", r.String())
+		if d := r.KrausDecl(); d != "" {
+			fmt.Fprintf(&b, "noise_kraus=%s\n", d)
+		}
 	}
 	b.WriteString("ops\n")
 	writeOps(&b, p.Ops, 0)

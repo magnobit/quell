@@ -119,7 +119,11 @@ func (n NoiseModel) ApplyAfterOp(sv *StateVector, op ir.Op, rng *rand.Rand) {
 		}
 		if r.TwoQubit() {
 			if len(op.Qubits) >= 2 && r.OnQubit(op.Qubits[0]) && r.OnQubit(op.Qubits[1]) {
-				applyDepolarizing2(sv, op.Qubits[0], op.Qubits[1], r.P, rng)
+				if r.Channel == ir.KrausChannel {
+					applyKraus(sv, []int{op.Qubits[0], op.Qubits[1]}, r.Kraus, rng)
+				} else {
+					applyDepolarizing2(sv, op.Qubits[0], op.Qubits[1], r.P, rng)
+				}
 			}
 			continue
 		}
@@ -142,7 +146,78 @@ func (n NoiseModel) ApplyAfterOp(sv *StateVector, op ir.Op, rng *rand.Rand) {
 				if rng.Float64() < r.P {
 					sv.X(q)
 				}
+			case ir.KrausChannel:
+				applyKraus(sv, []int{q}, r.Kraus, rng)
 			}
+		}
+	}
+}
+
+// applyKraus picks Kraus operator k with probability ||K_k psi||^2 and
+// applies K_k psi / ||K_k psi|| (one trajectory step of the channel).
+// Operators are d*d row-major on qs (basis index sum(bit_j << j)).
+func applyKraus(sv *StateVector, qs []int, ops [][]complex128, rng *rand.Rand) {
+	d := 1 << len(qs)
+	offs := make([]int, d)
+	var mask int
+	for k := 0; k < d; k++ {
+		for j, q := range qs {
+			if k>>j&1 == 1 {
+				offs[k] |= 1 << q
+			}
+		}
+	}
+	for _, q := range qs {
+		mask |= 1 << q
+	}
+	v := make([]complex128, d)
+	norms := make([]float64, len(ops))
+	total := 0.0
+	for k, op := range ops {
+		for base := 0; base < sv.dim; base++ {
+			if base&mask != 0 {
+				continue
+			}
+			for i := 0; i < d; i++ {
+				v[i] = sv.amp[base|offs[i]]
+			}
+			for i := 0; i < d; i++ {
+				var w complex128
+				for j := 0; j < d; j++ {
+					w += op[i*d+j] * v[j]
+				}
+				norms[k] += real(w)*real(w) + imag(w)*imag(w)
+			}
+		}
+		total += norms[k]
+	}
+	r := rng.Float64() * total
+	pick := len(ops) - 1
+	for k, nk := range norms {
+		if r < nk {
+			pick = k
+			break
+		}
+		r -= nk
+	}
+	if norms[pick] <= 0 {
+		return
+	}
+	scale := complex(1/math.Sqrt(norms[pick]), 0)
+	op := ops[pick]
+	for base := 0; base < sv.dim; base++ {
+		if base&mask != 0 {
+			continue
+		}
+		for i := 0; i < d; i++ {
+			v[i] = sv.amp[base|offs[i]]
+		}
+		for i := 0; i < d; i++ {
+			var w complex128
+			for j := 0; j < d; j++ {
+				w += op[i*d+j] * v[j]
+			}
+			sv.amp[base|offs[i]] = w * scale
 		}
 	}
 }

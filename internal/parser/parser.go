@@ -258,6 +258,7 @@ func parseContext(ctx context.Context, src string, trace *macroTrace) (*Circuit,
 	regs := map[string]QubitRegister{}
 	var observables []ObservableDecl
 	gateDefs := map[string]gateDef{}
+	krausDefs := map[string]NoiseRule{}
 	if outer, ok := ctx.Value(inheritedGatesKey{}).(map[string]gateDef); ok {
 		// A nested block (gate body, FOR, IF, PAR, INV) sees the enclosing
 		// program's gate definitions.
@@ -298,6 +299,27 @@ func parseContext(ctx context.Context, src string, trace *macroTrace) (*Circuit,
 		keyword := strings.ToUpper(tokens[0])
 
 		// NOISE depolarizing 0.01 | amplitude_damping | phase_damping | bit_flip | readout
+		if keyword == "NOISE" && len(tokens) >= 2 {
+			if def, ok := krausDefs[strings.ToUpper(tokens[1])]; ok {
+				rule, err := scopeKraus(def, tokens[2:], namedQubits, lineNum)
+				if err != nil {
+					return nil, err
+				}
+				noiseRules = append(noiseRules, rule)
+				continue
+			}
+		}
+		if keyword == "KRAUS" {
+			rule, err := parseKrausDecl(line, allLines, &i)
+			if err != nil {
+				return nil, fmt.Errorf("line %d: %w", lineNum, err)
+			}
+			if _, dup := krausDefs[rule.Name]; dup {
+				return nil, fmt.Errorf("line %d: channel %s is already declared", lineNum, rule.Name)
+			}
+			krausDefs[rule.Name] = rule
+			continue
+		}
 		if keyword == "NOISE" {
 			if len(tokens) < 3 {
 				return nil, fmt.Errorf("line %d: NOISE expects <model> <rate> (e.g. NOISE depolarizing 0.01)", lineNum)

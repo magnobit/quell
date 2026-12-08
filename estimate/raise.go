@@ -33,6 +33,13 @@ func ToQuell(p *ir.Program) string {
 	if p.NoiseReadout > 0 {
 		fmt.Fprintf(&b, "NOISE readout %g\n", p.NoiseReadout)
 	}
+	declared := map[string]bool{}
+	for _, r := range p.NoiseRules {
+		if d := r.KrausDecl(); d != "" && !declared[r.Name] {
+			declared[r.Name] = true
+			b.WriteString(d + "\n")
+		}
+	}
 	for _, r := range p.NoiseRules {
 		b.WriteString(r.String() + "\n")
 	}

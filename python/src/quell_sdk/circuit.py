@@ -39,6 +39,7 @@ class Circuit:
         self._observables: list[str] = []
         self._noise: list[str] = []
         self._defs: list[str] = []
+        self._channels: list[str] = []
         self._body: list[str] = []
         self._sink = self._body
         self._max_used = -1
@@ -256,6 +257,35 @@ class Circuit:
         self._noise.append(line)
         return self
 
+    def kraus_noise(self, operators, *, on: list[str] | None = None,
+                    at: list[int] | None = None) -> "Circuit":
+        """A custom noise channel from Kraus operators (each 2x2 for one qubit,
+        4x4 for two; basis index sum(bit_j << j)), applied after gates like
+        :meth:`noise`. sum K^dagger K must be the identity. Supported by the
+        density-matrix and trajectory engines."""
+        import hashlib
+        mats = [[list(r) for r in m] for m in operators]
+        if not mats or len(mats[0]) not in (2, 4):
+            raise QuellBuildError("Kraus operators must be 2x2 or 4x4")
+        d = len(mats[0])
+        if any(len(m) != d or any(len(r) != d for r in m) for m in mats):
+            raise QuellBuildError(f"Kraus operators must all be {d}x{d}")
+        lit = "[" + ", ".join("[" + ", ".join("[" + ", ".join(
+            f"({complex(e).real!r} + {complex(e).imag!r}i)" for e in r) + "]" for r in m) + "]" for m in mats) + "]"
+        name = "KRAUS_" + hashlib.sha256(lit.encode()).hexdigest()[:10]
+        decl = f"KRAUS {name} = {lit}"
+        if decl not in self._channels:
+            self._channels.append(decl)
+        line = f"NOISE {name}"
+        if on:
+            if any(not _IDENT.match(g) for g in on):
+                raise QuellBuildError("gate names must be identifiers")
+            line += " ON " + " ".join(g.upper() for g in on)
+        if at:
+            line += " AT " + " ".join(self._qubit(q) for q in at)
+        self._noise.append(line)
+        return self
+
     def append(self, quell: str) -> "Circuit":
         """Add raw Quell lines for features without a builder method."""
         self._sink.extend(line.strip() for line in quell.strip().splitlines())
@@ -270,7 +300,7 @@ class Circuit:
         lines: list[str] = []
         if self._params:
             lines.append("PARAM " + ", ".join(sorted(self._params)))
-        lines += self._observables + self._noise + self._defs
+        lines += self._observables + self._channels + self._noise + self._defs
         if self._max_used < self.num_qubits - 1:
             lines.append(f"BARRIER {self.num_qubits - 1}")  # keep unused high qubits
         lines += self._body

@@ -121,11 +121,7 @@ func ErrorBudgetForSource(ctx context.Context, source string, target portable.Ta
 		perTarget := p.NoiseDepolarizing + p.NoiseBitFlip + p.NoisePhaseDamping + amplitude
 		for _, r := range p.NoiseRules {
 			// Conservative: every scoped rule is charged on every gate target.
-			if r.Channel == "amplitude_damping" {
-				perTarget += r.P/(1+math.Sqrt(1-r.P)) + r.P/2
-			} else {
-				perTarget += r.P
-			}
+			perTarget += r.TraceDistanceBound()
 		}
 		traceDistance := float64(model.GateTargets)*perTarget + float64(max(1, p.NumQubits))*p.NoiseReadout
 		traceDistance = math.Min(1, traceDistance*(1+32*math.Ldexp(1, -53)*float64(model.GateTargets+max(1, p.NumQubits))))

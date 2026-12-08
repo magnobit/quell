@@ -226,7 +226,7 @@ These are expanded at parse time into exact sequences of the core gates above (e
 
 `INV { … }` applies the adjoint of the enclosed unitary gates: their order is reversed and each gate is replaced by its exact inverse (angles negated, S↔SDG, T↔TDG, SX↔SXDG, U(θ,φ,λ)→U(−θ,−λ,−φ), ISWAP→Z, Z, ISWAP). Measurement, reset and classical control are not allowed inside.
 
-`UNITARY name q0 [q1 [q2]] = [[…], …]` declares a custom gate from its matrix (1–3 qubits, 2ᵏ×2ᵏ). Entries are complex expressions using numbers, `i`, `PI`, `sqrt`, `exp`, `sin`, `cos`, `+ - * /` and parentheses, e.g. `exp(i*PI/4)` or `1/sqrt(2)`. The matrix may continue over several lines. Basis index is Σ bitⱼ·2ʲ with bit j the j-th qubit parameter, the same order as state vectors. The matrix must be unitary to within 1e-6; it is then made exactly unitary and compiled into U, P, X, CNOT and CCX by two-level (Givens) rotations on Gray-code neighbours. The result equals the matrix up to a global phase. The gate is then used like any other (`name 0 1`), including inside `INV`, `FOR`, `IF` and other gate bodies. User gates defined with `gate` are likewise visible inside nested blocks; a gate that calls itself is rejected.
+`UNITARY name q0 [q1 [q2]] = [[…], …]` declares a custom gate from its matrix (1–3 qubits, 2ᵏ×2ᵏ). Entries are complex expressions using numbers, `i`, `PI`, `sqrt`, `exp`, `sin`, `cos`, `+ - * /` and parentheses, e.g. `exp(i*PI/4)` or `1/sqrt(2)`. The matrix may continue over several lines. Basis index is Σ bitⱼ·2ʲ with bit j the j-th qubit parameter, the same order as state vectors. The matrix must be unitary to within 1e-4 (so typed decimals such as 0.7071 work); it is then made exactly unitary and compiled into U, P, X, CNOT and CCX by two-level (Givens) rotations on Gray-code neighbours. The result equals the matrix up to a global phase. The gate is then used like any other (`name 0 1`), including inside `INV`, `FOR`, `IF` and other gate bodies. User gates defined with `gate` are likewise visible inside nested blocks; a gate that calls itself is rejected.
 
 ```quell
 PARAM theta
@@ -660,6 +660,14 @@ NOISE depolarizing 0.001            // every gate, every qubit
 NOISE depolarizing2 0.01 ON CNOT CZ // two-qubit gates only
 NOISE amplitude_damping 0.02 AT 3   // a weak qubit
 NOISE bit_flip 0.05 ON X AT 0 1
+```
+
+**Custom Kraus channels (0.11.0).** `KRAUS name = [[[…], …], [[…], …], …]` declares a channel from its Kraus operators: one to d² matrices, each 2×2 (one qubit) or 4×4 (two qubits, basis index bit₀ + 2·bit₁ for the gate's first and second qubit). Entries use the same complex expressions as `UNITARY`. The operators must satisfy ΣK†K = I to within 1e-4; they are then rescaled to be exactly trace preserving. Apply the channel with the scoped noise syntax, without a probability: `NOISE name [ON <gate> …] [AT <qubit> …]`. A two-qubit channel acts on the first two qubits of multi-qubit gates. The density-matrix engine applies it exactly; the trajectory engine picks operator k with probability ‖Kₖψ‖². Batched trajectories and engines without noise support reject it. The assurance budget charges each application a rigorous trace-distance bound computed from the operators.
+
+```
+KRAUS ad = [[[1, 0], [0, sqrt(0.9)]],
+            [[0, sqrt(0.1)], [0, 0]]]   // amplitude damping, gamma = 0.1
+NOISE ad ON CNOT AT 0
 ```
 
 ### Local simulation engines

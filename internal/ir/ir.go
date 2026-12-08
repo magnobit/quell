@@ -382,6 +382,9 @@ func (op Op) ArgLabel(j int) string {
 // NoiseRule is a scoped local-simulation noise channel.
 type NoiseRule = parser.NoiseRule
 
+// KrausChannel is the Channel of a user-declared KRAUS rule.
+const KrausChannel = parser.KrausChannel
+
 // HasGateNoise reports whether any channel acts after gates (unscoped
 // NOISE fields or scoped rules).
 func HasGateNoise(p *Program) bool {

@@ -56,6 +56,9 @@ assert.ok(Math.abs(ev.Expectations.z[1] - Math.cos(2.3 * 0.6)) < 1e-7, "evolve r
 const sxm = [[[0.5, 0.5], [0.5, -0.5]], [[0.5, -0.5], [0.5, 0.5]]];
 const ux = quell.sample(new Circuit(1).unitary(sxm, 0).unitary(sxm, 0).measureAll().source, { shots: 20, seed: 1 }).counts;
 assert.deepStrictEqual(ux, { "1": 20 }, "custom unitary sqrt(X)^2");
+const kad = [[[1, 0], [0, 0.8]], [[0, 0.6], [0, 0]]];
+const kc = new Circuit(1).krausNoise(kad, { on: ["X"] }).x(0).observable("z", "Z(0)").measureAll();
+assert.ok(Math.abs(quell.observe(kc, "z", { engine: "density-matrix" }) - (1 - 2 * 0.64)) < 1e-12, "kraus noise");
 const qc = quell.qec({ family: "steane", p: 0.01, shots: 2000, seed: 3 });
 assert.ok(qc.n === 7 && qc.k === 1 && qc.hx.length === 3 && qc.code_capacity.logical_error_rate < 0.01, "qec steane");
 assert.throws(() => quell.sample("NOT QUELL\n"), QuellError);
