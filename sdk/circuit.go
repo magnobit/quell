@@ -3,6 +3,8 @@
 package sdk
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"regexp"
 	"sort"
@@ -23,6 +25,7 @@ type Circuit struct {
 	seen        map[string]bool
 	observables []string
 	noise       []string
+	defs        []string // UNITARY declarations
 	body        []string
 	maxUsed     int
 	err         error
@@ -206,9 +209,52 @@ func (c *Circuit) Inverse(body func(*Circuit)) *Circuit {
 	if inner.maxUsed > c.maxUsed {
 		c.maxUsed = inner.maxUsed
 	}
+	for _, d := range inner.defs {
+		if !contains(c.defs, d) {
+			c.defs = append(c.defs, d)
+		}
+	}
 	c.body = append(c.body, "INV {")
 	c.body = append(c.body, inner.body...)
 	c.body = append(c.body, "}")
+	return c
+}
+
+// Unitary applies a custom unitary on 1-3 qubits. matrix is 2^k x 2^k in
+// the engine's basis order: index sum(bit_j << j), bit j being qubits[j].
+// It is compiled exactly into native gates (a UNITARY declaration).
+func (c *Circuit) Unitary(matrix [][]complex128, qubits ...int) *Circuit {
+	k := len(qubits)
+	if k < 1 || k > 3 {
+		return c.fail("Unitary acts on 1 to 3 qubits, got %d", k)
+	}
+	if len(matrix) != 1<<k {
+		return c.fail("Unitary on %d qubits needs a %dx%d matrix", k, 1<<k, 1<<k)
+	}
+	rows := make([]string, len(matrix))
+	for i, r := range matrix {
+		if len(r) != 1<<k {
+			return c.fail("Unitary on %d qubits needs a %dx%d matrix", k, 1<<k, 1<<k)
+		}
+		es := make([]string, len(r))
+		for j, e := range r {
+			es[j] = fmt.Sprintf("(%.17g + %.17gi)", real(e), imag(e))
+		}
+		rows[i] = "[" + strings.Join(es, ", ") + "]"
+	}
+	lit := "[" + strings.Join(rows, ", ") + "]"
+	sum := sha256.Sum256([]byte(lit))
+	name := "UNITARY_" + hex.EncodeToString(sum[:5])
+	params := []string{"a", "b", "c"}[:k]
+	decl := fmt.Sprintf("UNITARY %s %s = %s", name, strings.Join(params, " "), lit)
+	if !contains(c.defs, decl) {
+		c.defs = append(c.defs, decl)
+	}
+	parts := []string{name}
+	for _, q := range qubits {
+		parts = append(parts, c.qubit(q))
+	}
+	c.body = append(c.body, strings.Join(parts, " "))
 	return c
 }
 
@@ -355,6 +401,9 @@ func (c *Circuit) Source() (string, error) {
 	}
 	for _, nz := range c.noise {
 		b.WriteString(nz + "\n")
+	}
+	for _, d := range c.defs {
+		b.WriteString(d + "\n")
 	}
 	// Keep unused high qubits in the register.
 	if c.maxUsed < c.n-1 {

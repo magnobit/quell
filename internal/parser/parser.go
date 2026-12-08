@@ -258,6 +258,14 @@ func parseContext(ctx context.Context, src string, trace *macroTrace) (*Circuit,
 	regs := map[string]QubitRegister{}
 	var observables []ObservableDecl
 	gateDefs := map[string]gateDef{}
+	if outer, ok := ctx.Value(inheritedGatesKey{}).(map[string]gateDef); ok {
+		// A nested block (gate body, FOR, IF, PAR, INV) sees the enclosing
+		// program's gate definitions.
+		for k, v := range outer {
+			gateDefs[k] = v
+		}
+	}
+	ctx = context.WithValue(ctx, inheritedGatesKey{}, gateDefs)
 	noiseDep := 0.0
 	noiseAmp := 0.0
 	noisePhase := 0.0
@@ -323,6 +331,27 @@ func parseContext(ctx context.Context, src string, trace *macroTrace) (*Circuit,
 			default:
 				return nil, fmt.Errorf("line %d: unknown noise model %q (depolarizing|amplitude_damping|phase_damping|bit_flip|readout)", lineNum, tokens[1])
 			}
+			continue
+		}
+
+		// UNITARY name q0 [q1 [q2]] = [[...]] — exact decomposition, used like a gate
+		if keyword == "UNITARY" {
+			start := lineNum
+			before := i
+			name, def, err := parseUnitaryDecl(line, allLines, &i)
+			if err != nil {
+				return nil, fmt.Errorf("line %d: %w", lineNum, err)
+			}
+			lineNum += i - before
+			if _, builtin := GateArity[name]; builtin {
+				return nil, fmt.Errorf("line %d: cannot redefine built-in gate %s", start, name)
+			}
+			if _, dup := gateDefs[name]; dup {
+				return nil, fmt.Errorf("line %d: gate %s is already defined", start, name)
+			}
+			def.line = start
+			gateDefs[name] = def
+			trace.add(start, start, true)
 			continue
 		}
 
@@ -907,8 +936,21 @@ func parseContext(ctx context.Context, src string, trace *macroTrace) (*Circuit,
 				body = substituteAngles(def.body, def.angles, angleArgs)
 			}
 			expanded := expandGateBody(body, subst)
-			sub, err := ParseContext(ctx, expanded)
+			chain, _ := ctx.Value(expandingGatesKey{}).([]string)
+			for _, g := range chain {
+				if g == gate {
+					return nil, fmt.Errorf("line %d: gate %s calls itself (%s -> %s); gates cannot be recursive", lineNum, gate, strings.Join(chain, " -> "), gate)
+				}
+			}
+			sub, err := ParseContext(context.WithValue(ctx, expandingGatesKey{}, append(append([]string(nil), chain...), gate)), expanded)
 			if err != nil {
+				var rec *recursionError
+				if errors.As(err, &rec) {
+					return nil, err
+				}
+				if strings.Contains(err.Error(), "gates cannot be recursive") {
+					return nil, &recursionError{err}
+				}
 				return nil, fmt.Errorf("line %d: expanding gate %s: %w", lineNum, gate, err)
 			}
 			if err := noNestedHost(sub, lineNum, "gate"); err != nil {
@@ -1760,6 +1802,18 @@ func expandLoopVar(bodyLines []string, varName string, val int) string {
 	}
 	return b.String()
 }
+
+// expandingGatesKey carries the chain of gates being expanded.
+type expandingGatesKey struct{}
+
+// recursionError reports a recursive gate once, without the nesting chain.
+type recursionError struct{ err error }
+
+func (e *recursionError) Error() string { return e.err.Error() }
+func (e *recursionError) Unwrap() error { return e.err }
+
+// inheritedGatesKey carries gate definitions into nested block parses.
+type inheritedGatesKey struct{}
 
 // parseGateDefLines is parseGateDef for the line-index based Parse loop.
 func parseGateDefLines(tokens []string, line string, lines []string, idx *int, lineNum int) (string, gateDef, error) {

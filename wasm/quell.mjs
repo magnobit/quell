@@ -107,7 +107,7 @@ const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 /** Build a Quell program with method calls. Angles: numbers or parameter names. */
 export class Circuit {
-  #n; #params = new Set(); #obs = []; #noise = []; #body = []; #max = -1;
+  #n; #params = new Set(); #obs = []; #noise = []; #defs = []; #body = []; #max = -1;
   constructor(numQubits) {
     if (!Number.isInteger(numQubits) || numQubits < 1) throw new QuellError("a circuit needs at least one qubit");
     this.#n = numQubits;
@@ -153,6 +153,23 @@ export class Circuit {
     if (word.length !== qs.length || /[^IXYZ]/.test(word)) throw new QuellError("expPauli needs one I/X/Y/Z letter per qubit");
     this.#body.push(["EXP_PAULI", this.#a(a), word, ...qs.map((q) => this.#q(q))].join(" ")); return this;
   }
+  /** Custom unitary on 1-3 qubits, compiled exactly into native gates.
+   * matrix: 2^k x 2^k rows of numbers or [re, im] pairs, basis index
+   * sum(bit_j << j) with bit j = qubits[j]. */
+  unitary(matrix, ...qs) {
+    const k = qs.length;
+    if (k < 1 || k > 3) throw new QuellError("unitary acts on 1 to 3 qubits");
+    if (new Set(qs).size !== k) throw new QuellError("unitary uses a qubit twice");
+    if (matrix.length !== 1 << k || matrix.some((r) => r.length !== 1 << k)) throw new QuellError(`unitary on ${k} qubits needs a ${1 << k}x${1 << k} matrix`);
+    const num = (x) => { if (!Number.isFinite(x)) throw new QuellError("unitary entries must be finite"); return String(x); };
+    const lit = "[" + matrix.map((r) => "[" + r.map((e) => Array.isArray(e) ? `(${num(e[0])} + ${num(e[1])}i)` : `(${num(e)} + 0i)`).join(", ") + "]").join(", ") + "]";
+    let h = 0x811c9dc5; for (const ch of lit) { h ^= ch.charCodeAt(0); h = Math.imul(h, 0x01000193) >>> 0; }
+    let h2 = 0x9747b28c; for (const ch of lit) { h2 = Math.imul(h2 ^ ch.charCodeAt(0), 0x5bd1e995) >>> 0; }
+    const name = "UNITARY_" + h.toString(16).padStart(8, "0") + h2.toString(16).padStart(8, "0");
+    const decl = `UNITARY ${name} ${"abc".slice(0, k).split("").join(" ")} = ${lit}`;
+    if (!this.#defs.includes(decl)) this.#defs.push(decl);
+    this.#body.push([name, ...qs.map((q) => this.#q(q))].join(" ")); return this;
+  }
   /** Append the adjoint of the gates fn adds: c.inverse((b) => b.h(0).t(0)) */
   inverse(fn) { const start = this.#body.length; fn(this); const block = this.#body.splice(start); this.#body.push("INV {", ...block, "}"); return this; }
   reset(...q) { return this.#each("RESET", q); }
@@ -177,7 +194,7 @@ export class Circuit {
   get source() {
     const lines = [];
     if (this.#params.size) lines.push("PARAM " + [...this.#params].sort().join(", "));
-    lines.push(...this.#obs, ...this.#noise);
+    lines.push(...this.#obs, ...this.#noise, ...this.#defs);
     if (this.#max < this.#n - 1) lines.push(`BARRIER ${this.#n - 1}`);
     lines.push(...this.#body);
     return lines.join("\n") + "\n";

@@ -38,6 +38,7 @@ class Circuit:
         self._params: list[str] = []
         self._observables: list[str] = []
         self._noise: list[str] = []
+        self._defs: list[str] = []
         self._body: list[str] = []
         self._sink = self._body
         self._max_used = -1
@@ -159,6 +160,28 @@ class Circuit:
         self._sink.append(" ".join(["EXP_PAULI", self._angle(theta), word, *(self._qubit(q) for q in qubits)]))
         return self
 
+    def unitary(self, matrix, *qubits: int) -> "Circuit":
+        """A custom unitary on 1-3 qubits, compiled exactly into native gates.
+        ``matrix`` is 2^k x 2^k (nested lists or a NumPy array) in the
+        engine's basis order: index sum(bit_j << j), bit j being qubits[j]."""
+        import hashlib
+        k = len(qubits)
+        if not 1 <= k <= 3:
+            raise QuellBuildError("unitary acts on 1 to 3 qubits")
+        if len(set(qubits)) != k:
+            raise QuellBuildError("unitary uses a qubit twice")
+        rows = [list(r) for r in matrix]
+        if len(rows) != 1 << k or any(len(r) != 1 << k for r in rows):
+            raise QuellBuildError(f"unitary on {k} qubits needs a {1 << k}x{1 << k} matrix")
+        lit = "[" + ", ".join("[" + ", ".join(
+            f"({complex(e).real!r} + {complex(e).imag!r}i)" for e in r) + "]" for r in rows) + "]"
+        name = "UNITARY_" + hashlib.sha256(lit.encode()).hexdigest()[:10]
+        decl = f"UNITARY {name} {' '.join('abc'[:k])} = {lit}"
+        if decl not in self._defs:
+            self._defs.append(decl)
+        self._sink.append(" ".join([name, *(self._qubit(q) for q in qubits)]))
+        return self
+
     @contextmanager
     def inverse(self) -> Iterator["Circuit"]:
         """Gates added inside the block are replaced by their adjoint::
@@ -247,7 +270,7 @@ class Circuit:
         lines: list[str] = []
         if self._params:
             lines.append("PARAM " + ", ".join(sorted(self._params)))
-        lines += self._observables + self._noise
+        lines += self._observables + self._noise + self._defs
         if self._max_used < self.num_qubits - 1:
             lines.append(f"BARRIER {self.num_qubits - 1}")  # keep unused high qubits
         lines += self._body

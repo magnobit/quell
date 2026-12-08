@@ -160,6 +160,17 @@ class Runtime(unittest.TestCase):
         for t, z in zip(times, t1["expectations"]["z"]):
             self.assertAlmostEqual(z, 1 - 2 * math.exp(-gamma * t), places=7)
 
+    def test_unitary(self):
+        s = 2 ** -0.5
+        sx = [[(1 + 1j) / 2, (1 - 1j) / 2], [(1 - 1j) / 2, (1 + 1j) / 2]]
+        c = Circuit(2).unitary(sx, 0).unitary(sx, 0)
+        self.assertAlmostEqual(abs(self.client.state(c)[1]), 1.0, places=10)
+        bell = [[s, 0, s, 0], [0, s, 0, s], [0, s, 0, -s], [s, 0, -s, 0]]  # CNOT(0,1) after H(0)
+        res = self.client.sample(Circuit(2).unitary(bell, 0, 1).measure_all(), shots=400, seed=2)
+        self.assertEqual(set(res["counts"]), {"00", "11"})
+        with self.assertRaises(q.QuellBuildError):
+            Circuit(1).unitary([[1, 0, 0], [0, 1, 0]], 0)
+
     def test_qec(self):
         code = self.client.qec("surface", 3)
         self.assertEqual((code["n"], code["k"], len(code["hx"]), len(code["hz"])), (9, 1, 4, 4))
