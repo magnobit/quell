@@ -23,12 +23,14 @@ func TestMemoryCircuitDetectorsDeterministic(t *testing.T) {
 		family         string
 		size, rounds   int
 		randomOutcomes bool
-	}{{"repetition", 3, 3, false}, {"steane", 0, 3, true}, {"surface", 3, 3, true}, {"surface", 5, 2, true}, {"hgp-repetition", 3, 2, true}} {
+		basis          string
+	}{{"repetition", 3, 3, false, "Z"}, {"steane", 0, 3, true, "Z"}, {"surface", 3, 3, true, "Z"}, {"surface", 5, 2, true, "Z"}, {"hgp-repetition", 3, 2, true, "Z"},
+		{"steane", 0, 3, true, "X"}, {"surface", 3, 3, true, "X"}, {"surface", 5, 2, true, "X"}, {"hgp-repetition", 3, 2, true, "X"}} {
 		code, err := sdk.QECCode(tc.family, tc.size)
 		if err != nil {
 			t.Fatal(err)
 		}
-		e, err := sdk.NewMemoryExperiment(code, tc.rounds, 0.001)
+		e, err := sdk.NewMemoryExperimentWith(code, tc.rounds, 0.001, sdk.MemoryOptions{Basis: tc.basis, Idle: true})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -192,6 +194,39 @@ func TestSurfaceScheduleKeepsDistance(t *testing.T) {
 		if got := circuitDistance(t, &swapped, d); got >= d {
 			t.Fatalf("d=%d: swapped orders should lose distance, got %d", d, got)
 		}
+	}
+}
+
+// X-basis memory works below threshold, and with idle noise the layered
+// surface-code schedule (depth 4) beats the check-by-check order.
+func TestMemoryXBasisAndIdle(t *testing.T) {
+	d3, _ := sdk.SurfaceCode(3)
+	d5, _ := sdk.SurfaceCode(5)
+	x3, err := sdk.MemoryLogicalErrorRateWith(ctx, d3, 3, 0.002, 10000, 1, sdk.MemoryOptions{Basis: "X"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	x5, err := sdk.MemoryLogicalErrorRateWith(ctx, d5, 5, 0.002, 10000, 1, sdk.MemoryOptions{Basis: "X"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("X basis p=0.002: d=3 %.5f/round, d=5 %.5f/round", x3.PerRound, x5.PerRound)
+	if x5.PerRound >= x3.PerRound {
+		t.Fatalf("X basis: d=5 not better than d=3")
+	}
+	seq := *d5
+	seq.XSchedule, seq.ZSchedule = nil, nil
+	lay, err := sdk.MemoryLogicalErrorRateWith(ctx, d5, 5, 0.003, 10000, 2, sdk.MemoryOptions{Idle: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sq, err := sdk.MemoryLogicalErrorRateWith(ctx, &seq, 5, 0.003, 2000, 2, sdk.MemoryOptions{Idle: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("idle noise p=0.003, d=5: layered depth %d -> %.5f/round; check-by-check depth %d -> %.5f/round", lay.Depth, lay.PerRound, sq.Depth, sq.PerRound)
+	if lay.Depth != 4 || sq.Depth <= lay.Depth || lay.PerRound >= sq.PerRound {
+		t.Fatalf("layered %+v, sequential %+v", lay, sq)
 	}
 }
 

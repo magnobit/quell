@@ -41,6 +41,8 @@ type MemoryExperiment struct {
 	Code        *CSSCode
 	Rounds      int
 	P           float64
+	Basis       string // "Z" or "X"
+	Depth       int    // CNOT moments per round
 	NumQubits   int
 	NumMeas     int
 	Detectors   [][]int // measurement indices whose parity is deterministic without noise
@@ -55,14 +57,37 @@ type MemoryExperiment struct {
 // NewMemoryExperiment builds a Z-basis memory experiment with rounds of
 // syndrome extraction (rounds >= 1) under circuit-level noise p.
 func NewMemoryExperiment(code *CSSCode, rounds int, p float64) (*MemoryExperiment, error) {
+	return NewMemoryExperimentWith(code, rounds, p, MemoryOptions{})
+}
+
+// MemoryOptions selects the memory basis and idle noise.
+type MemoryOptions struct {
+	// Basis is "Z" (default: data in |0...0>, logical Z observables) or "X"
+	// (data in |+...+>, logical X observables).
+	Basis string
+	// Idle adds one-qubit depolarizing noise p on every qubit that is idle
+	// during a CNOT moment. CNOTs are packed into moments as early as their
+	// qubits allow, so the schedule's depth sets how much idling there is.
+	Idle bool
+}
+
+// NewMemoryExperimentWith builds a memory experiment with options.
+func NewMemoryExperimentWith(code *CSSCode, rounds int, p float64, opt MemoryOptions) (*MemoryExperiment, error) {
 	if rounds < 1 || rounds > 100 {
 		return nil, fmt.Errorf("sdk: rounds must be in 1..100")
 	}
 	if p < 0 || p >= 0.5 {
 		return nil, fmt.Errorf("sdk: circuit noise p must be in [0, 0.5)")
 	}
+	basis := strings.ToUpper(opt.Basis)
+	if basis == "" {
+		basis = "Z"
+	}
+	if basis != "Z" && basis != "X" {
+		return nil, fmt.Errorf("sdk: memory basis must be Z or X")
+	}
 	n, mx, mz := code.N, len(code.HX), len(code.HZ)
-	e := &MemoryExperiment{Code: code, Rounds: rounds, P: p, NumQubits: n + mx + mz}
+	e := &MemoryExperiment{Code: code, Rounds: rounds, P: p, NumQubits: n + mx + mz, Basis: basis}
 	add := func(o cop) {
 		if strings.ContainsRune("DEF", rune(o.kind)) {
 			o.fault = e.faults
@@ -80,8 +105,53 @@ func NewMemoryExperiment(code *CSSCode, rounds int, p float64) (*MemoryExperimen
 	for q := 0; q < n; q++ {
 		add(cop{kind: 'R', a: q})
 		add(cop{kind: 'F', a: q})
+		if basis == "X" {
+			add(cop{kind: 'H', a: q})
+		}
 	}
-	layered := len(code.XSchedule) == mx && len(code.ZSchedule) == mz && mx+mz > 0
+	// CNOTs of one round in schedule order: (control, target).
+	var cnots [][2]int
+	if len(code.XSchedule) == mx && len(code.ZSchedule) == mz && mx+mz > 0 {
+		for t := 0; t < 4; t++ {
+			for j, sl := range code.XSchedule {
+				if q := sl[t]; q >= 0 {
+					cnots = append(cnots, [2]int{n + j, q})
+				}
+			}
+			for j, sl := range code.ZSchedule {
+				if q := sl[t]; q >= 0 {
+					cnots = append(cnots, [2]int{q, n + mx + j})
+				}
+			}
+		}
+	} else {
+		for j, row := range code.HX {
+			for q, b := range row {
+				if b == 1 {
+					cnots = append(cnots, [2]int{n + j, q})
+				}
+			}
+		}
+		for j, row := range code.HZ {
+			for q, b := range row {
+				if b == 1 {
+					cnots = append(cnots, [2]int{q, n + mx + j})
+				}
+			}
+		}
+	}
+	// As-soon-as-possible moments (keeps every qubit's gate order).
+	last := make([]int, e.NumQubits)
+	var moments [][][2]int
+	for _, c := range cnots {
+		m := max(last[c[0]], last[c[1]])
+		if m == len(moments) {
+			moments = append(moments, nil)
+		}
+		moments[m] = append(moments[m], c)
+		last[c[0]], last[c[1]] = m+1, m+1
+	}
+	e.Depth = len(moments)
 	mX := make([][]int, rounds)
 	mZ := make([][]int, rounds)
 	for r := 0; r < rounds; r++ {
@@ -92,48 +162,26 @@ func NewMemoryExperiment(code *CSSCode, rounds int, p float64) (*MemoryExperimen
 			add(cop{kind: 'R', a: n + j})
 			add(cop{kind: 'F', a: n + j})
 		}
-		if layered {
-			for j := range code.HX {
-				add(cop{kind: 'H', a: n + j})
+		for j := range code.HX {
+			add(cop{kind: 'H', a: n + j})
+		}
+		for _, mom := range moments {
+			busy := make([]bool, e.NumQubits)
+			for _, c := range mom {
+				add(cop{kind: 'C', a: c[0], b: c[1]})
+				add(cop{kind: 'E', a: c[0], b: c[1]})
+				busy[c[0]], busy[c[1]] = true, true
 			}
-			for t := 0; t < 4; t++ {
-				for j, sl := range code.XSchedule {
-					if q := sl[t]; q >= 0 {
-						add(cop{kind: 'C', a: n + j, b: q})
-						add(cop{kind: 'E', a: n + j, b: q})
-					}
-				}
-				for j, sl := range code.ZSchedule {
-					if q := sl[t]; q >= 0 {
-						add(cop{kind: 'C', a: q, b: n + mx + j})
-						add(cop{kind: 'E', a: q, b: n + mx + j})
-					}
-				}
-			}
-			for j := range code.HX {
-				add(cop{kind: 'H', a: n + j})
-			}
-		} else {
-			for j, row := range code.HX {
-				a := n + j
-				add(cop{kind: 'H', a: a})
-				for q, b := range row {
-					if b == 1 {
-						add(cop{kind: 'C', a: a, b: q})
-						add(cop{kind: 'E', a: a, b: q})
-					}
-				}
-				add(cop{kind: 'H', a: a})
-			}
-			for j, row := range code.HZ {
-				a := n + mx + j
-				for q, b := range row {
-					if b == 1 {
-						add(cop{kind: 'C', a: q, b: a})
-						add(cop{kind: 'E', a: q, b: a})
+			if opt.Idle {
+				for q := 0; q < e.NumQubits; q++ {
+					if !busy[q] {
+						add(cop{kind: 'D', a: q})
 					}
 				}
 			}
+		}
+		for j := range code.HX {
+			add(cop{kind: 'H', a: n + j})
 		}
 		for j := range code.HX {
 			mX[r] = append(mX[r], measure(n+j))
@@ -144,21 +192,32 @@ func NewMemoryExperiment(code *CSSCode, rounds int, p float64) (*MemoryExperimen
 	}
 	final := make([]int, n)
 	for q := 0; q < n; q++ {
+		if basis == "X" {
+			add(cop{kind: 'H', a: q})
+		}
 		final[q] = measure(q)
 	}
-	for j := range code.HZ {
-		e.Detectors = append(e.Detectors, []int{mZ[0][j]})
+	// Checks of the memory basis are deterministic from round 0 and
+	// against the final data measurement; the other type only between rounds.
+	same, other, mSame, mOther := code.HZ, code.HX, mZ, mX
+	logicals := code.LZ
+	if basis == "X" {
+		same, other, mSame, mOther = code.HX, code.HZ, mX, mZ
+		logicals = code.LX
+	}
+	for j := range same {
+		e.Detectors = append(e.Detectors, []int{mSame[0][j]})
 	}
 	for r := 1; r < rounds; r++ {
-		for j := range code.HX {
-			e.Detectors = append(e.Detectors, []int{mX[r-1][j], mX[r][j]})
+		for j := range other {
+			e.Detectors = append(e.Detectors, []int{mOther[r-1][j], mOther[r][j]})
 		}
-		for j := range code.HZ {
-			e.Detectors = append(e.Detectors, []int{mZ[r-1][j], mZ[r][j]})
+		for j := range same {
+			e.Detectors = append(e.Detectors, []int{mSame[r-1][j], mSame[r][j]})
 		}
 	}
-	for j, row := range code.HZ {
-		det := []int{mZ[rounds-1][j]}
+	for j, row := range same {
+		det := []int{mSame[rounds-1][j]}
 		for q, b := range row {
 			if b == 1 {
 				det = append(det, final[q])
@@ -166,9 +225,9 @@ func NewMemoryExperiment(code *CSSCode, rounds int, p float64) (*MemoryExperimen
 		}
 		e.Detectors = append(e.Detectors, det)
 	}
-	for _, lz := range code.LZ {
+	for _, lg := range logicals {
 		var obs []int
-		for q, b := range lz {
+		for q, b := range lg {
 			if b == 1 {
 				obs = append(obs, final[q])
 			}
@@ -197,7 +256,7 @@ func NewMemoryExperiment(code *CSSCode, rounds int, p float64) (*MemoryExperimen
 // use Program.DetectorErrorModel / LogicalErrorRate to study other noise.
 func (e *MemoryExperiment) Source() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "// %s memory experiment, %d round(s); detectors and observables index c[]\n", e.Code.Name, e.Rounds)
+	fmt.Fprintf(&b, "// %s %s-basis memory experiment, %d round(s); detectors and observables index c[]\n", e.Code.Name, e.Basis, e.Rounds)
 	fmt.Fprintf(&b, "BARRIER %d\n", e.NumQubits-1)
 	for _, o := range e.ops {
 		switch o.kind {
@@ -437,18 +496,25 @@ type MemoryResult struct {
 	Detectors     int
 	Mechanisms    int
 	BPConvergence float64
+	Basis         string
+	Depth         int // CNOT moments per round
 }
 
 // MemoryLogicalErrorRate samples the noisy memory experiment and decodes
 // each shot with BP+OSD on its detector error model.
 func MemoryLogicalErrorRate(ctx context.Context, code *CSSCode, rounds int, p float64, shots int, seed int64) (*MemoryResult, error) {
+	return MemoryLogicalErrorRateWith(ctx, code, rounds, p, shots, seed, MemoryOptions{})
+}
+
+// MemoryLogicalErrorRateWith is MemoryLogicalErrorRate with options.
+func MemoryLogicalErrorRateWith(ctx context.Context, code *CSSCode, rounds int, p float64, shots int, seed int64, opt MemoryOptions) (*MemoryResult, error) {
 	if shots < 1 || shots > 1000000 {
 		return nil, fmt.Errorf("sdk: shots must be in 1..1000000")
 	}
 	if p <= 0 {
 		return nil, fmt.Errorf("sdk: circuit noise p must be > 0")
 	}
-	e, err := NewMemoryExperiment(code, rounds, p)
+	e, err := NewMemoryExperimentWith(code, rounds, p, opt)
 	if err != nil {
 		return nil, err
 	}
@@ -479,7 +545,7 @@ func MemoryLogicalErrorRate(ctx context.Context, code *CSSCode, rounds int, p fl
 	if err != nil {
 		return nil, err
 	}
-	res := &MemoryResult{Code: code.Name, Rounds: rounds, P: p, Shots: shots, Detectors: len(e.Detectors), Mechanisms: len(dem)}
+	res := &MemoryResult{Code: code.Name, Rounds: rounds, P: p, Shots: shots, Detectors: len(e.Detectors), Mechanisms: len(dem), Basis: e.Basis, Depth: e.Depth}
 	converged := 0
 	for s := range dets {
 		if s&63 == 0 {
@@ -517,7 +583,7 @@ func memoryFromSpec(ctx context.Context, code *CSSCode, spec QECSpec, out map[st
 		p = 0.001
 	}
 	if spec.Circuit {
-		e, err := NewMemoryExperiment(code, spec.Rounds, p)
+		e, err := NewMemoryExperimentWith(code, spec.Rounds, p, MemoryOptions{Basis: spec.Basis, Idle: spec.Idle})
 		if err != nil {
 			return nil, err
 		}
@@ -547,11 +613,11 @@ func memoryFromSpec(ctx context.Context, code *CSSCode, spec QECSpec, out map[st
 			return nil, fmt.Errorf("sdk: seed must be a decimal integer")
 		}
 	}
-	r, err := MemoryLogicalErrorRate(ctx, code, spec.Rounds, spec.P, shots, seed)
+	r, err := MemoryLogicalErrorRateWith(ctx, code, spec.Rounds, spec.P, shots, seed, MemoryOptions{Basis: spec.Basis, Idle: spec.Idle})
 	if err != nil {
 		return nil, err
 	}
-	out["memory"] = map[string]any{"rounds": r.Rounds, "p": r.P, "shots": r.Shots, "failures": r.Failures, "logical_error_rate": r.LogicalRate, "per_round": r.PerRound, "ci95": []float64{r.Low, r.High}, "detectors": r.Detectors, "mechanisms": r.Mechanisms, "bp_convergence": r.BPConvergence, "decoder": "bp-min-sum+osd-cs", "noise": "circuit-level depolarizing"}
+	out["memory"] = map[string]any{"rounds": r.Rounds, "p": r.P, "shots": r.Shots, "failures": r.Failures, "logical_error_rate": r.LogicalRate, "per_round": r.PerRound, "ci95": []float64{r.Low, r.High}, "detectors": r.Detectors, "mechanisms": r.Mechanisms, "bp_convergence": r.BPConvergence, "decoder": "bp-min-sum+osd-cs", "noise": "circuit-level depolarizing", "basis": r.Basis, "idle": spec.Idle, "depth": r.Depth}
 	return out, nil
 }
 

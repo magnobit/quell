@@ -447,7 +447,7 @@ class QuellClient:
 
     def qec(self, family: str, size: int = 0, *, p: float = 0.0, noise: str = "bit_flip",
             shots: int = 10000, osd: bool = True, seed: int = 1, rounds: int = 0,
-            circuit: bool = False) -> dict[str, Any]:
+            circuit: bool = False, basis: str = "Z", idle: bool = False) -> dict[str, Any]:
         """A CSS code (repetition, steane, surface, hgp-repetition) with its
         check matrices and logicals.
 
@@ -461,6 +461,9 @@ class QuellClient:
         spec: dict[str, Any] = {"family": family, "size": int(size)}
         if rounds:
             spec["rounds"] = int(rounds)
+            spec["basis"] = basis
+            if idle:
+                spec["idle"] = True
         if circuit:
             spec["circuit"] = True
         if p:

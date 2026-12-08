@@ -73,6 +73,9 @@ mem["circuit"]["source"]     # the syndrome circuit as Quell
 mem["circuit"]["dem"]        # detector error model, "error(p) D0 D3 L0" lines
 ```
 
+`basis="X"` runs an X-basis memory experiment; `idle=True` adds depolarizing
+noise on every qubit idle during a CNOT moment, so schedule depth counts.
+
 ## Build wheels
 
 ```bash

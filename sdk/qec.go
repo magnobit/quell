@@ -842,6 +842,9 @@ type QECSpec struct {
 	// Rounds > 0 switches to a circuit-level Z memory experiment: P is
 	// then the circuit noise strength (see NewMemoryExperiment).
 	Rounds int `json:"rounds,omitempty"`
+	// Basis ("Z" or "X") and Idle select the memory basis and idle noise.
+	Basis string `json:"basis,omitempty"`
+	Idle  bool   `json:"idle,omitempty"`
 	// Circuit also returns the experiment's Quell source, detectors,
 	// observables and detector error model (with Rounds > 0).
 	Circuit bool `json:"circuit,omitempty"`
