@@ -114,7 +114,7 @@ features:
   logical_qubits:
     status: roadmap
   qec_foundation:
-    status: experimental
+    status: supported
   advanced_algorithm_parity:
     status: roadmap
   prepared_cpu_program:
@@ -125,3 +125,43 @@ features:
     status: supported
   regression_sentinel:
     status: supported
+  angle_expressions:
+    status: supported
+  measure_all_broadcast_slices:
+    status: supported
+  multi_controlled_gates:
+    status: supported
+  inverse_blocks_exp_pauli:
+    status: supported
+  custom_unitary_gates:
+    status: supported
+  kraus_noise:
+    status: supported
+  scoped_noise:
+    status: supported
+  measurement_flip_noise:
+    status: supported
+  tensor_network_mps:
+    status: supported
+  batched_noisy_trajectories:
+    status: supported
+  open_system_dynamics:
+    status: supported
+  qec_circuit_level:
+    status: supported
+  detector_annotations:
+    status: supported
+  feed_forward_qec:
+    status: experimental
+  go_sdk:
+    status: supported
+  python_sdk:
+    status: supported
+  wasm_runtime:
+    status: supported
+  algorithm_library:
+    status: supported
+  batched_observe_kernel:
+    status: supported
+  torch_layer:
+    status: experimental
