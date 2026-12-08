@@ -144,6 +144,11 @@ type CSSCode struct {
 	N, K   int
 	HX, HZ BitMatrix
 	LX, LZ BitMatrix
+	// XSchedule and ZSchedule, when set, give each check's data qubits in
+	// CNOT time-step order (-1 for an empty slot); memory experiments then
+	// run all checks in parallel layers in that order. The rotated surface
+	// code sets the hook-aware N/Z orders.
+	XSchedule, ZSchedule [][]int
 }
 
 // NewCSSCode validates the checks (HX HZ^T = 0) and derives the logicals.
@@ -239,12 +244,35 @@ func SurfaceCode(d int) (*CSSCode, error) {
 	}
 	q := func(r, c int) int { return r*d + c }
 	var hx, hz BitMatrix
+	var xs, zs [][]int
 	add := func(m *BitMatrix, qs []int) {
 		row := make([]byte, d*d)
 		for _, x := range qs {
 			row[x] = 1
 		}
 		*m = append(*m, row)
+	}
+	// slots returns the face's corners in CNOT order: X checks NW, NE, SW,
+	// SE ("Z" shape), Z checks NW, SW, NE, SE ("N" shape). With these orders
+	// overlapping X and Z checks stay commuting in parallel layers and
+	// ancilla hook errors run perpendicular to the logical operators they
+	// could shorten (Tomita and Svore 2014).
+	slots := func(r, c int, xType bool) []int {
+		corners := [][2]int{{r, c}, {r, c + 1}, {r + 1, c}, {r + 1, c + 1}} // NW NE SW SE
+		order := []int{0, 1, 2, 3}
+		if !xType {
+			order = []int{0, 2, 1, 3}
+		}
+		out := make([]int, 4)
+		for k, o := range order {
+			rc := corners[o]
+			if rc[0] >= 0 && rc[0] < d && rc[1] >= 0 && rc[1] < d {
+				out[k] = q(rc[0], rc[1])
+			} else {
+				out[k] = -1
+			}
+		}
+		return out
 	}
 	// Faces between rows r, r+1 and columns c, c+1, r, c in -1..d-1.
 	for r := -1; r < d; r++ {
@@ -260,17 +288,26 @@ func SurfaceCode(d int) (*CSSCode, error) {
 			case len(qs) == 4:
 				if xType {
 					add(&hx, qs)
+					xs = append(xs, slots(r, c, true))
 				} else {
 					add(&hz, qs)
+					zs = append(zs, slots(r, c, false))
 				}
 			case len(qs) == 2 && (r == -1 || r == d-1) && xType && c >= 0 && c < d-1:
 				add(&hx, qs) // X boundary checks on top and bottom
+				xs = append(xs, slots(r, c, true))
 			case len(qs) == 2 && (c == -1 || c == d-1) && !xType && r >= 0 && r < d-1:
 				add(&hz, qs) // Z boundary checks on left and right
+				zs = append(zs, slots(r, c, false))
 			}
 		}
 	}
-	return NewCSSCode(fmt.Sprintf("rotated-surface-%d", d), hx, hz)
+	code, err := NewCSSCode(fmt.Sprintf("rotated-surface-%d", d), hx, hz)
+	if err != nil {
+		return nil, err
+	}
+	code.XSchedule, code.ZSchedule = xs, zs
+	return code, nil
 }
 
 // HypergraphProduct builds the CSS code HGP(H1, H2) (Tillich-Zemor), the

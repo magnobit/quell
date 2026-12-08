@@ -81,6 +81,7 @@ func NewMemoryExperiment(code *CSSCode, rounds int, p float64) (*MemoryExperimen
 		add(cop{kind: 'R', a: q})
 		add(cop{kind: 'F', a: q})
 	}
+	layered := len(code.XSchedule) == mx && len(code.ZSchedule) == mz && mx+mz > 0
 	mX := make([][]int, rounds)
 	mZ := make([][]int, rounds)
 	for r := 0; r < rounds; r++ {
@@ -91,23 +92,46 @@ func NewMemoryExperiment(code *CSSCode, rounds int, p float64) (*MemoryExperimen
 			add(cop{kind: 'R', a: n + j})
 			add(cop{kind: 'F', a: n + j})
 		}
-		for j, row := range code.HX {
-			a := n + j
-			add(cop{kind: 'H', a: a})
-			for q, b := range row {
-				if b == 1 {
-					add(cop{kind: 'C', a: a, b: q})
-					add(cop{kind: 'E', a: a, b: q})
+		if layered {
+			for j := range code.HX {
+				add(cop{kind: 'H', a: n + j})
+			}
+			for t := 0; t < 4; t++ {
+				for j, sl := range code.XSchedule {
+					if q := sl[t]; q >= 0 {
+						add(cop{kind: 'C', a: n + j, b: q})
+						add(cop{kind: 'E', a: n + j, b: q})
+					}
+				}
+				for j, sl := range code.ZSchedule {
+					if q := sl[t]; q >= 0 {
+						add(cop{kind: 'C', a: q, b: n + mx + j})
+						add(cop{kind: 'E', a: q, b: n + mx + j})
+					}
 				}
 			}
-			add(cop{kind: 'H', a: a})
-		}
-		for j, row := range code.HZ {
-			a := n + mx + j
-			for q, b := range row {
-				if b == 1 {
-					add(cop{kind: 'C', a: q, b: a})
-					add(cop{kind: 'E', a: q, b: a})
+			for j := range code.HX {
+				add(cop{kind: 'H', a: n + j})
+			}
+		} else {
+			for j, row := range code.HX {
+				a := n + j
+				add(cop{kind: 'H', a: a})
+				for q, b := range row {
+					if b == 1 {
+						add(cop{kind: 'C', a: a, b: q})
+						add(cop{kind: 'E', a: a, b: q})
+					}
+				}
+				add(cop{kind: 'H', a: a})
+			}
+			for j, row := range code.HZ {
+				a := n + mx + j
+				for q, b := range row {
+					if b == 1 {
+						add(cop{kind: 'C', a: q, b: a})
+						add(cop{kind: 'E', a: q, b: a})
+					}
 				}
 			}
 		}

@@ -129,6 +129,72 @@ func TestMemoryDEMAgreesWithSampler(t *testing.T) {
 	}
 }
 
+// circuitDistance is an upper bound on the circuit-level distance: the
+// weight of a low-weight DEM error that flips the observable and no
+// detector, found by BP+OSD with a deep combination sweep.
+func circuitDistance(t *testing.T, code *sdk.CSSCode, rounds int) int {
+	t.Helper()
+	e, err := sdk.NewMemoryExperiment(code, rounds, 0.001)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dem := e.DetectorErrorModel()
+	nd := len(e.Detectors)
+	h := make(sdk.BitMatrix, nd+1)
+	for i := range h {
+		h[i] = make([]byte, len(dem))
+	}
+	for j, m := range dem {
+		for _, d := range m.Detectors {
+			h[d][j] = 1
+		}
+		for _, k := range m.Observables {
+			if k == 0 {
+				h[nd][j] = 1
+			}
+		}
+	}
+	s := make([]byte, nd+1)
+	s[nd] = 1
+	dec, err := sdk.NewBPDecoder(h, 0.01, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dec.OSDOrder, dec.OSDRefine = 60, true
+	r, err := dec.Decode(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := 0
+	for _, b := range r.Correction {
+		w += int(b)
+	}
+	return w
+}
+
+// The surface code's layered N/Z schedule keeps the full circuit-level
+// distance; swapping the two orders lets hook errors shorten it.
+func TestSurfaceScheduleKeepsDistance(t *testing.T) {
+	for _, d := range []int{3, 5} {
+		code, _ := sdk.SurfaceCode(d)
+		if got := circuitDistance(t, code, d); got != d {
+			t.Fatalf("d=%d: circuit distance bound %d", d, got)
+		}
+		swapped := *code
+		swap := func(s [][]int) [][]int {
+			out := make([][]int, len(s))
+			for i, sl := range s {
+				out[i] = []int{sl[0], sl[2], sl[1], sl[3]}
+			}
+			return out
+		}
+		swapped.XSchedule, swapped.ZSchedule = swap(code.XSchedule), swap(code.ZSchedule)
+		if got := circuitDistance(t, &swapped, d); got >= d {
+			t.Fatalf("d=%d: swapped orders should lose distance, got %d", d, got)
+		}
+	}
+}
+
 func TestMemoryBelowThreshold(t *testing.T) {
 	d3, _ := sdk.SurfaceCode(3)
 	d5, _ := sdk.SurfaceCode(5)
