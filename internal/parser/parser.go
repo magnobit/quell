@@ -58,11 +58,20 @@ type CaseArm struct {
 type Circuit struct {
 	Instructions []Instruction
 	NumQubits    int
-	QubitNames   map[string]int
-	QubitDecls   []QubitDecl // named qubit declarations, in source order — see Macro's doc comment for why this exists alongside QubitNames
-	Params       []string    // unbound symbolic angle names declared/used
-	Warnings     []string    // non-fatal issues that compile fine but likely indicate mistakes
-	Macros       []Macro     // user-defined gate macros declared in this file, in source order
+	// NumClbits is the classical register width: at least NumQubits, more
+	// when MEASURE q -> c[k] or a condition names a higher bit.
+	NumClbits int
+	// Detectors and LogicalObservables are QEC annotations over classical
+	// bits: DETECTOR c[i] c[j] ... declares a parity that is deterministic
+	// without noise; OBSERVABLE_INCLUDE k c[i] ... adds bits to logical
+	// observable k. They do not change execution.
+	Detectors          [][]int
+	LogicalObservables [][]int
+	QubitNames         map[string]int
+	QubitDecls         []QubitDecl // named qubit declarations, in source order — see Macro's doc comment for why this exists alongside QubitNames
+	Params             []string    // unbound symbolic angle names declared/used
+	Warnings           []string    // non-fatal issues that compile fine but likely indicate mistakes
+	Macros             []Macro     // user-defined gate macros declared in this file, in source order
 	// Host is program-scope let and rejected assignment statements.
 	// It is not a list of quantum instructions and not PARAM names.
 	Host []HostDecl
@@ -247,6 +256,8 @@ func parseContext(ctx context.Context, src string, trace *macroTrace) (*Circuit,
 
 	var instructions []Instruction
 	maxQubit := -1
+	maxCbit := -1 // classical bits are sized separately from qubits
+	var detectors, logicalObs [][]int
 	namedQubits := map[string]int{}
 	var qubitDecls []QubitDecl // source order — a map here would lose ordering among names declared on the same line
 	nextNamedIdx := 0
@@ -532,7 +543,7 @@ func parseContext(ctx context.Context, src string, trace *macroTrace) (*Circuit,
 							maxQubit = q
 						}
 					}
-					trackIFQubits(&inst, &maxQubit, paramSet)
+					trackIFQubits(&inst, &maxQubit, &maxCbit, paramSet)
 					if err := chargeParseWork(frame.work); err != nil {
 						return nil, err
 					}
@@ -571,9 +582,9 @@ func parseContext(ctx context.Context, src string, trace *macroTrace) (*Circuit,
 				if inst.Gate == "WHILE" {
 					return nil, fmt.Errorf("line %d: nested WHILE not supported", lineNum)
 				}
-				trackIFQubits(&inst, &maxQubit, paramSet)
+				trackIFQubits(&inst, &maxQubit, &maxCbit, paramSet)
 			}
-			trackCondQubits(cbit, rightBit, &maxQubit)
+			trackCondQubits(cbit, rightBit, &maxCbit)
 			if err := chargeParseWork(frame.work); err != nil {
 				return nil, err
 			}
@@ -603,11 +614,11 @@ func parseContext(ctx context.Context, src string, trace *macroTrace) (*Circuit,
 			if err != nil {
 				return nil, fmt.Errorf("line %d: SWITCH: %w", lineNum, err)
 			}
-			cases, err := parseSwitchCases(ctx, bodyLines, lineNum, &maxQubit, paramSet)
+			cases, err := parseSwitchCases(ctx, bodyLines, lineNum, &maxQubit, &maxCbit, paramSet)
 			if err != nil {
 				return nil, err
 			}
-			trackCondQubits(cbit, -1, &maxQubit)
+			trackCondQubits(cbit, -1, &maxCbit)
 			if err := chargeParseWork(frame.work); err != nil {
 				return nil, err
 			}
@@ -639,7 +650,7 @@ func parseContext(ctx context.Context, src string, trace *macroTrace) (*Circuit,
 				return nil, fmt.Errorf("%w (INV takes unitary gates only)", err)
 			}
 			for j := range inverse {
-				trackIFQubits(&inverse[j], &maxQubit, paramSet)
+				trackIFQubits(&inverse[j], &maxQubit, &maxCbit, paramSet)
 				if err := chargeParseWork(frame.work); err != nil {
 					return nil, err
 				}
@@ -682,7 +693,7 @@ func parseContext(ctx context.Context, src string, trace *macroTrace) (*Circuit,
 						maxQubit = q
 					}
 				}
-				trackIFQubits(inst, &maxQubit, paramSet)
+				trackIFQubits(inst, &maxQubit, &maxCbit, paramSet)
 			}
 			if err := chargeParseWork(frame.work); err != nil {
 				return nil, err
@@ -703,13 +714,53 @@ func parseContext(ctx context.Context, src string, trace *macroTrace) (*Circuit,
 			if err != nil {
 				return nil, fmt.Errorf("line %d: ASSERT: %w", lineNum, err)
 			}
-			trackCondQubits(cbit, rightBit, &maxQubit)
+			trackCondQubits(cbit, rightBit, &maxCbit)
 			if err := chargeParseWork(frame.work); err != nil {
 				return nil, err
 			}
 			instructions = append(instructions, Instruction{
 				Gate: "ASSERT", CondCbit: cbit, CondEq: eq, CondRightBit: rightBit, Line: lineNum,
 			})
+			continue
+		}
+
+		// DETECTOR c[i] c[j] ...  /  OBSERVABLE_INCLUDE k c[i] ...
+		if keyword == "DETECTOR" || keyword == "OBSERVABLE_INCLUDE" {
+			args := tokens[1:]
+			k := -1
+			if keyword == "OBSERVABLE_INCLUDE" {
+				if len(args) == 0 {
+					return nil, fmt.Errorf("line %d: OBSERVABLE_INCLUDE needs an observable index and classical bits (OBSERVABLE_INCLUDE 0 c[4] c[7])", lineNum)
+				}
+				v, err := strconv.Atoi(args[0])
+				if err != nil || v < 0 || v > 63 {
+					return nil, fmt.Errorf("line %d: OBSERVABLE_INCLUDE index must be 0..63", lineNum)
+				}
+				k, args = v, args[1:]
+			}
+			if len(args) == 0 {
+				return nil, fmt.Errorf("line %d: %s needs at least one classical bit c[i]", lineNum, keyword)
+			}
+			var bits []int
+			for _, a := range args {
+				m := cbitTargetRe.FindStringSubmatch(strings.TrimRight(a, ","))
+				if m == nil {
+					return nil, fmt.Errorf("line %d: %s takes classical bits written c[i], got %q", lineNum, keyword, a)
+				}
+				b, _ := strconv.Atoi(m[1])
+				if b > maxCbit {
+					maxCbit = b
+				}
+				bits = append(bits, b)
+			}
+			if k < 0 {
+				detectors = append(detectors, bits)
+			} else {
+				for len(logicalObs) <= k {
+					logicalObs = append(logicalObs, nil)
+				}
+				logicalObs[k] = append(logicalObs[k], bits...)
+			}
 			continue
 		}
 
@@ -734,8 +785,8 @@ func parseContext(ctx context.Context, src string, trace *macroTrace) (*Circuit,
 					}
 				}
 				for _, t := range targets {
-					if t > maxQubit {
-						maxQubit = t
+					if t > maxCbit {
+						maxCbit = t
 					}
 				}
 				if err := chargeParseWork(frame.work); err != nil {
@@ -777,7 +828,7 @@ func parseContext(ctx context.Context, src string, trace *macroTrace) (*Circuit,
 					if thenCirc.Instructions[j].Gate == "MEASURE" {
 						return nil, fmt.Errorf("line %d: IF body cannot contain MEASURE", lineNum)
 					}
-					trackIFQubits(&thenCirc.Instructions[j], &maxQubit, paramSet)
+					trackIFQubits(&thenCirc.Instructions[j], &maxQubit, &maxCbit, paramSet)
 				}
 				var elseBody []Instruction
 				for i < len(allLines) {
@@ -806,13 +857,13 @@ func parseContext(ctx context.Context, src string, trace *macroTrace) (*Circuit,
 							if elseCirc.Instructions[j].Gate == "MEASURE" {
 								return nil, fmt.Errorf("line %d: ELSE body cannot contain MEASURE", lineNum)
 							}
-							trackIFQubits(&elseCirc.Instructions[j], &maxQubit, paramSet)
+							trackIFQubits(&elseCirc.Instructions[j], &maxQubit, &maxCbit, paramSet)
 						}
 						elseBody = elseCirc.Instructions
 					}
 					break
 				}
-				trackCondQubits(cbit, rightBit, &maxQubit)
+				trackCondQubits(cbit, rightBit, &maxCbit)
 				if err := chargeParseWork(frame.work); err != nil {
 					return nil, err
 				}
@@ -844,9 +895,9 @@ func parseContext(ctx context.Context, src string, trace *macroTrace) (*Circuit,
 			if len(bodyCirc.Instructions) > 1 {
 				// A standard-library gate expanded into several core gates.
 				for j := range bodyCirc.Instructions {
-					trackIFQubits(&bodyCirc.Instructions[j], &maxQubit, paramSet)
+					trackIFQubits(&bodyCirc.Instructions[j], &maxQubit, &maxCbit, paramSet)
 				}
-				trackCondQubits(cbit, rightBit, &maxQubit)
+				trackCondQubits(cbit, rightBit, &maxCbit)
 				if err := chargeParseWork(frame.work); err != nil {
 					return nil, err
 				}
@@ -859,8 +910,8 @@ func parseContext(ctx context.Context, src string, trace *macroTrace) (*Circuit,
 			if body.Gate == "IF" || body.Gate == "MEASURE" || body.Gate == "WHILE" || body.Gate == "SWITCH" || body.Gate == "PAR" {
 				return nil, fmt.Errorf("line %d: IF body cannot be IF, WHILE, SWITCH, PAR, or MEASURE", lineNum)
 			}
-			trackIFQubits(&body, &maxQubit, paramSet)
-			trackCondQubits(cbit, rightBit, &maxQubit)
+			trackIFQubits(&body, &maxQubit, &maxCbit, paramSet)
+			trackCondQubits(cbit, rightBit, &maxCbit)
 			bodyCopy := body
 			if err := chargeParseWork(frame.work); err != nil {
 				return nil, err
@@ -984,6 +1035,7 @@ func parseContext(ctx context.Context, src string, trace *macroTrace) (*Circuit,
 						maxQubit = q
 					}
 				}
+				trackIFQubits(&inst, &maxQubit, &maxCbit, paramSet)
 				for _, an := range inst.ArgNames {
 					if an != "" {
 						paramSet[an] = true
@@ -1262,6 +1314,9 @@ func parseContext(ctx context.Context, src string, trace *macroTrace) (*Circuit,
 	return &Circuit{
 		Instructions:          instructions,
 		NumQubits:             nq,
+		NumClbits:             max(nq, maxCbit+1),
+		Detectors:             detectors,
+		LogicalObservables:    logicalObs,
 		QubitNames:            namedQubits,
 		QubitDecls:            qubitDecls,
 		Params:                params,
@@ -1600,15 +1655,15 @@ func isGateName(s string) bool {
 	return ok
 }
 
-func trackIFQubits(inst *Instruction, maxQubit *int, paramSet map[string]bool) {
+func trackIFQubits(inst *Instruction, maxQubit, maxCbit *int, paramSet map[string]bool) {
 	for _, q := range inst.Qubits {
 		if q > *maxQubit {
 			*maxQubit = q
 		}
 	}
 	for _, t := range inst.MeasTargets {
-		if t > *maxQubit {
-			*maxQubit = t
+		if t > *maxCbit {
+			*maxCbit = t
 		}
 	}
 	for _, name := range inst.ArgNames {
@@ -1617,28 +1672,28 @@ func trackIFQubits(inst *Instruction, maxQubit *int, paramSet map[string]bool) {
 		}
 	}
 	if inst.Body != nil {
-		trackIFQubits(inst.Body, maxQubit, paramSet)
+		trackIFQubits(inst.Body, maxQubit, maxCbit, paramSet)
 	}
 	for i := range inst.ThenBody {
-		trackIFQubits(&inst.ThenBody[i], maxQubit, paramSet)
+		trackIFQubits(&inst.ThenBody[i], maxQubit, maxCbit, paramSet)
 	}
 	for i := range inst.ElseBody {
-		trackIFQubits(&inst.ElseBody[i], maxQubit, paramSet)
+		trackIFQubits(&inst.ElseBody[i], maxQubit, maxCbit, paramSet)
 	}
 	for _, arm := range inst.Cases {
 		for i := range arm.Body {
-			trackIFQubits(&arm.Body[i], maxQubit, paramSet)
+			trackIFQubits(&arm.Body[i], maxQubit, maxCbit, paramSet)
 		}
 	}
-	trackCondQubits(inst.CondCbit, inst.CondRightBit, maxQubit)
+	trackCondQubits(inst.CondCbit, inst.CondRightBit, maxCbit)
 }
 
-func trackCondQubits(cbit, rightBit int, maxQubit *int) {
-	if cbit > *maxQubit {
-		*maxQubit = cbit
+func trackCondQubits(cbit, rightBit int, maxCbit *int) {
+	if cbit > *maxCbit {
+		*maxCbit = cbit
 	}
-	if rightBit > *maxQubit {
-		*maxQubit = rightBit
+	if rightBit > *maxCbit {
+		*maxCbit = rightBit
 	}
 }
 
@@ -1667,7 +1722,7 @@ func parseMeasTargets(s string, nQ int) ([]int, error) {
 	return out, nil
 }
 
-func parseSwitchCases(ctx context.Context, bodyLines []string, lineNum int, maxQubit *int, paramSet map[string]bool) ([]CaseArm, error) {
+func parseSwitchCases(ctx context.Context, bodyLines []string, lineNum int, maxQubit, maxCbit *int, paramSet map[string]bool) ([]CaseArm, error) {
 	var cases []CaseArm
 	var cur *CaseArm
 	var bodyAcc []string
@@ -1689,7 +1744,7 @@ func parseSwitchCases(ctx context.Context, bodyLines []string, lineNum int, maxQ
 				if g == "MEASURE" || g == "SWITCH" {
 					return fmt.Errorf("line %d: SWITCH case cannot contain %s", lineNum, g)
 				}
-				trackIFQubits(&circ.Instructions[j], maxQubit, paramSet)
+				trackIFQubits(&circ.Instructions[j], maxQubit, maxCbit, paramSet)
 			}
 			cur.Body = circ.Instructions
 		}

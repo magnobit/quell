@@ -28,6 +28,16 @@ func CanonicalBytes(p *Program) []byte {
 	b.Grow(256 + len(p.Ops)*32)
 	fmt.Fprintf(&b, "%s\n", CanonicalVersion)
 	fmt.Fprintf(&b, "num_qubits=%d\n", p.NumQubits)
+	// Omitted unless wider than the qubit register, so existing hashes stay stable.
+	if p.NumClbits > p.NumQubits {
+		fmt.Fprintf(&b, "num_clbits=%d\n", p.NumClbits)
+	}
+	for _, d := range p.Detectors {
+		fmt.Fprintf(&b, "detector=%s\n", joinInts(d))
+	}
+	for k, o := range p.LogicalObservables {
+		fmt.Fprintf(&b, "observable_include=%d:%s\n", k, joinInts(o))
+	}
 	params := append([]string(nil), p.Params...)
 	sort.Strings(params)
 	fmt.Fprintf(&b, "params=%s\n", strings.Join(params, ","))

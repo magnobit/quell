@@ -110,10 +110,17 @@ type HostFunc struct {
 // Program is the backend-independent representation of a compiled circuit.
 type Program struct {
 	NumQubits int
-	Ops       []Op
-	Params    []string
-	Host      []HostLocal
-	Funcs     []HostFunc
+	// NumClbits is the classical register width (0 means NumQubits); see
+	// Clbits.
+	NumClbits int
+	// Detectors and LogicalObservables are QEC annotations (classical bit
+	// parities); see parser.Circuit.
+	Detectors          [][]int
+	LogicalObservables [][]int
+	Ops                []Op
+	Params             []string
+	Host               []HostLocal
+	Funcs              []HostFunc
 	// Stochastic noise for local simulation (ignored by hardware compile targets).
 	NoiseDepolarizing     float64
 	NoiseAmplitudeDamping float64
@@ -152,6 +159,9 @@ func Lower(c *parser.Circuit) *Program {
 	}
 	return &Program{
 		NumQubits:             nq,
+		NumClbits:             max(nq, c.NumClbits),
+		Detectors:             copyBitLists(c.Detectors),
+		LogicalObservables:    copyBitLists(c.LogicalObservables),
 		Ops:                   ops,
 		Params:                params,
 		Host:                  hostLocals,
@@ -238,6 +248,9 @@ func Bind(p *Program, values map[string]float64) (*Program, error) {
 	}
 	out := &Program{
 		NumQubits:             p.NumQubits,
+		NumClbits:             p.NumClbits,
+		Detectors:             copyBitLists(p.Detectors),
+		LogicalObservables:    copyBitLists(p.LogicalObservables),
 		Params:                nil,
 		Host:                  append([]HostLocal(nil), p.Host...),
 		Funcs:                 append([]HostFunc(nil), p.Funcs...),
@@ -381,6 +394,20 @@ func (op Op) ArgLabel(j int) string {
 
 // NoiseRule is a scoped local-simulation noise channel.
 type NoiseRule = parser.NoiseRule
+
+// Clbits is the classical register width.
+func (p *Program) Clbits() int { return max(p.NumQubits, p.NumClbits, 1) }
+
+func copyBitLists(in [][]int) [][]int {
+	if in == nil {
+		return nil
+	}
+	out := make([][]int, len(in))
+	for i, l := range in {
+		out[i] = append([]int(nil), l...)
+	}
+	return out
+}
 
 // KrausChannel is the Channel of a user-declared KRAUS rule.
 const KrausChannel = parser.KrausChannel

@@ -469,6 +469,17 @@ class QuellClient:
                 spec["no_osd"] = True
         return self._request("qec", qec=spec)
 
+    def detector_error_model(self, program: str | Circuit, *, shots: int = 0,
+                             seed: int = 1) -> dict[str, Any]:
+        """Detector error model of a hand-written Clifford circuit with Pauli
+        NOISE and DETECTOR / OBSERVABLE_INCLUDE annotations ("error(p) D0 L0"
+        lines); with shots > 0 also its BP+OSD decoded logical error rate."""
+        self._has("qec")
+        spec: dict[str, Any] = {"source": self._source(program)}
+        if shots:
+            spec.update(shots=int(shots), seed=str(int(seed)))
+        return self._request("qec", qec=spec)
+
     def get_evidence(self, result: Execution | Conversion) -> dict[str, Any]:
         """Build a detached JSON envelope for a client result."""
         data = json.loads(json.dumps(result, allow_nan=False))

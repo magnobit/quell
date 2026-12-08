@@ -330,12 +330,12 @@ func prepare(ctx context.Context, p *ir.Program, target Target) (Variant, *ir.Pr
 		}
 		totalBits := 0
 		for name, bits := range target.ClassicalRegisters {
-			if len(name) == 0 || len(name) > 128 || len(bits) == 0 || len(bits) > max(1, p.NumQubits) {
+			if len(name) == 0 || len(name) > 128 || len(bits) == 0 || len(bits) > p.Clbits() {
 				return Variant{}, nil, fmt.Errorf("invalid classical register %q", name)
 			}
 			seen := map[int]bool{}
 			for _, bit := range bits {
-				if bit < 0 || bit >= max(1, p.NumQubits) || seen[bit] {
+				if bit < 0 || bit >= p.Clbits() || seen[bit] {
 					return Variant{}, nil, fmt.Errorf("invalid classical bit %d in %q", bit, name)
 				}
 				seen[bit] = true

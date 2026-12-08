@@ -192,7 +192,9 @@ func NewMemoryExperiment(code *CSSCode, rounds int, p float64) (*MemoryExperimen
 
 // Source renders the noiseless circuit as Quell, ancilla measurements
 // first and final data measurements last, each into its own classical bit
-// c[m] (m = measurement index used by Detectors and Observables).
+// c[m] (m = measurement index used by Detectors and Observables), followed
+// by its DETECTOR and OBSERVABLE_INCLUDE annotations. Add NOISE lines and
+// use Program.DetectorErrorModel / LogicalErrorRate to study other noise.
 func (e *MemoryExperiment) Source() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "// %s memory experiment, %d round(s); detectors and observables index c[]\n", e.Code.Name, e.Rounds)
@@ -208,6 +210,20 @@ func (e *MemoryExperiment) Source() string {
 		case 'M':
 			fmt.Fprintf(&b, "MEASURE %d -> c[%d]\n", o.a, o.meas)
 		}
+	}
+	for _, d := range e.Detectors {
+		b.WriteString("DETECTOR")
+		for _, m := range d {
+			fmt.Fprintf(&b, " c[%d]", m)
+		}
+		b.WriteByte('\n')
+	}
+	for k, ob := range e.Observables {
+		fmt.Fprintf(&b, "OBSERVABLE_INCLUDE %d", k)
+		for _, m := range ob {
+			fmt.Fprintf(&b, " c[%d]", m)
+		}
+		b.WriteByte('\n')
 	}
 	return b.String()
 }

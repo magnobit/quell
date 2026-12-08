@@ -33,7 +33,7 @@ func TestUnitaryBuilder(t *testing.T) {
 		t.Fatal(err)
 	}
 	amp, _ = p.State(ctx, nil)
-	if cmplx.Abs(amp[0]-complex(s, 0)) > 1e-12 || cmplx.Abs(amp[3]-complex(0, s)) > 1e-12 {
+	if math.Abs(cmplx.Abs(amp[0])-s) > 1e-12 || cmplx.Abs(amp[3]/amp[0]-1i) > 1e-12 { // up to global phase
 		t.Fatalf("state %v", amp)
 	}
 	p, err = sdk.NewCircuit(2).Unitary(m, 0, 1).Inverse(func(b *sdk.Circuit) { b.Unitary(m, 0, 1) }).Program()

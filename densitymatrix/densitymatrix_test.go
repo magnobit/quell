@@ -399,11 +399,16 @@ func TestCaptureClassical(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The terminal MEASURE overwrites c[1] with qubit 1 (always 0) and c[0] with qubit 0.
-	if math.Abs(res.ClassicalProbabilities["00"]-0.5) > 1e-12 || math.Abs(res.ClassicalProbabilities["01"]-0.5) > 1e-12 {
+	// One qubit, two classical bits (0.11.0): c[1] keeps the mid-circuit
+	// outcome and the terminal MEASURE writes qubit 0 into c[0], so the two
+	// bits always agree.
+	if p.NumQubits != 1 || p.Clbits() != 2 {
+		t.Fatalf("qubits %d clbits %d", p.NumQubits, p.Clbits())
+	}
+	if math.Abs(res.ClassicalProbabilities["00"]-0.5) > 1e-12 || math.Abs(res.ClassicalProbabilities["11"]-0.5) > 1e-12 {
 		t.Fatalf("classical %v", res.ClassicalProbabilities)
 	}
-	if res.ClassicalCounts["00"]+res.ClassicalCounts["01"] != 2000 {
+	if res.ClassicalCounts["00"]+res.ClassicalCounts["11"] != 2000 {
 		t.Fatalf("classical counts %v", res.ClassicalCounts)
 	}
 }

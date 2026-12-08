@@ -188,6 +188,15 @@ class Runtime(unittest.TestCase):
         self.assertTrue(mem["circuit"]["dem"].startswith("error("))
         self.assertLess(mem["memory"]["logical_error_rate"], 0.05)
 
+    def test_detector_error_model(self):
+        src = ("NOISE depolarizing2 0.03 ON CNOT\nCNOT 0 2\nCNOT 1 2\nMEASURE 2 -> c[0]\n"
+               "MEASURE 0 -> c[1]\nMEASURE 1 -> c[2]\nDETECTOR c[0]\nDETECTOR c[0] c[1] c[2]\n"
+               "OBSERVABLE_INCLUDE 0 c[1]\n")
+        r = self.client.detector_error_model(src, shots=2000)
+        self.assertEqual((r["detectors"], r["observables"]), (2, 1))
+        self.assertTrue(r["dem"].startswith("error("))
+        self.assertIn("logical_error_rate", r["decoded"])
+
     def test_module_helpers(self):
         res = q.sample(Circuit(1).x(0).measure_all(), shots=10, seed=1)
         self.assertEqual(res["counts"], {"1": 10})

@@ -845,10 +845,18 @@ type QECSpec struct {
 	// Circuit also returns the experiment's Quell source, detectors,
 	// observables and detector error model (with Rounds > 0).
 	Circuit bool `json:"circuit,omitempty"`
+	// Source switches to a hand-written annotated program (DETECTOR,
+	// OBSERVABLE_INCLUDE, Clifford gates, Pauli NOISE): the result is its
+	// detector error model and, with Shots > 0, its decoded logical error
+	// rate. Family and Size are then ignored.
+	Source string `json:"source,omitempty"`
 }
 
 // QECFromSpec builds the code and, when P > 0, estimates its logical error rate.
 func QECFromSpec(ctx context.Context, spec QECSpec) (map[string]any, error) {
+	if spec.Source != "" {
+		return programQECFromSpec(ctx, spec)
+	}
 	code, err := QECCode(spec.Family, spec.Size)
 	if err != nil {
 		return nil, err

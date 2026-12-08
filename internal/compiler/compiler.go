@@ -125,7 +125,7 @@ func toOpenQASM(p *ir.Program) (string, error) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "OPENQASM 3;\n")
 	fmt.Fprintf(&b, "qubit[%d] q;\n", n)
-	fmt.Fprintf(&b, "bit[%d] c;\n\n", n)
+	fmt.Fprintf(&b, "bit[%d] c;\n\n", max(n, p.NumClbits))
 	for _, op := range p.Ops {
 		line, err := opToOpenQASM(op)
 		if err != nil {
@@ -393,7 +393,7 @@ func toOpenQASM2(p *ir.Program) (string, error) {
 	fmt.Fprintf(&b, "OPENQASM 2.0;\n")
 	fmt.Fprintf(&b, "include \"qelib1.inc\";\n")
 	fmt.Fprintf(&b, "qreg q[%d];\n", n)
-	fmt.Fprintf(&b, "creg c[%d];\n\n", n)
+	fmt.Fprintf(&b, "creg c[%d];\n\n", max(n, p.NumClbits))
 	for _, op := range p.Ops {
 		line, err := opToOpenQASM2(op)
 		if err != nil {

@@ -1,0 +1,154 @@
+// Copyright 2026 Magnobit, Inc. All rights reserved.
+
+package sdk_test
+
+import (
+	"math"
+	"strings"
+	"testing"
+
+	"github.com/magnobit/quell/internal/ir"
+	"github.com/magnobit/quell/internal/parser"
+	"github.com/magnobit/quell/sdk"
+	"github.com/magnobit/quell/simulate"
+)
+
+// A hand-written 3-qubit repetition code, two rounds, with detectors and a
+// logical observable in a classical register wider than the qubits.
+const repSrc = `NOISE depolarizing2 0.03 ON CNOT
+NOISE bit_flip 0.02 ON X
+// data 0 1 2, ancillas 3 4
+X 3
+X 3
+CNOT 0 3
+CNOT 1 3
+CNOT 1 4
+CNOT 2 4
+MEASURE 3 -> c[0]
+MEASURE 4 -> c[1]
+RESET 3
+RESET 4
+CNOT 0 3
+CNOT 1 3
+CNOT 1 4
+CNOT 2 4
+MEASURE 3 -> c[2]
+MEASURE 4 -> c[3]
+MEASURE 0 -> c[4]
+MEASURE 1 -> c[5]
+MEASURE 2 -> c[6]
+DETECTOR c[0]
+DETECTOR c[1]
+DETECTOR c[0] c[2]
+DETECTOR c[1] c[3]
+DETECTOR c[2] c[4] c[5]
+DETECTOR c[3] c[5] c[6]
+OBSERVABLE_INCLUDE 0 c[4]
+`
+
+func TestHandWrittenDetectorsMatchSimulator(t *testing.T) {
+	c, err := parser.Parse(repSrc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.NumQubits != 5 || c.NumClbits != 7 || len(c.Detectors) != 6 || len(c.LogicalObservables) != 1 {
+		t.Fatalf("qubits %d clbits %d detectors %d observables %d", c.NumQubits, c.NumClbits, len(c.Detectors), len(c.LogicalObservables))
+	}
+	p, err := sdk.Parse(repSrc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dem, err := p.DetectorErrorModel()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pred := make([]float64, 6)
+	for _, m := range dem {
+		for _, d := range m.Detectors {
+			pred[d] = pred[d]*(1-m.P) + m.P*(1-pred[d])
+		}
+	}
+	// Exact noisy state-vector trajectories, read through the classical register.
+	const shots = 30000
+	res, err := simulate.RunProgramOpts(ir.Lower(c), simulate.Options{Shots: shots, Seed: 4, CaptureClassical: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make([]float64, 6)
+	for reg, n := range res.ClassicalCounts {
+		if len(reg) != 7 {
+			t.Fatalf("classical register width %d", len(reg))
+		}
+		bit := func(k int) int { return int(reg[len(reg)-1-k] - '0') }
+		for d, bits := range c.Detectors {
+			v := 0
+			for _, b := range bits {
+				v ^= bit(b)
+			}
+			got[d] += float64(v*n) / shots
+		}
+	}
+	dets, _, err := p.SampleDetectors(ctx, shots, 9)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for d := range pred {
+		frame := 0.0
+		for s := range dets {
+			frame += float64(dets[s][d]) / shots
+		}
+		tol := 5*math.Sqrt(pred[d]/shots) + 3e-3
+		if math.Abs(got[d]-pred[d]) > tol || math.Abs(frame-pred[d]) > tol {
+			t.Fatalf("detector %d: DEM %.4f, simulator %.4f, frame sampler %.4f", d, pred[d], got[d], frame)
+		}
+	}
+	r, err := p.LogicalErrorRate(ctx, 20000, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.LogicalRate <= 0 || r.LogicalRate > 0.05 || r.Detectors != 6 {
+		t.Fatalf("logical %+v", r)
+	}
+}
+
+func TestAnnotatedSourceAndErrors(t *testing.T) {
+	code, _ := sdk.SurfaceCode(3)
+	e, err := sdk.NewMemoryExperiment(code, 3, 0.001)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := "NOISE depolarizing2 0.004 ON CNOT\n" + e.Source()
+	if !strings.Contains(src, "DETECTOR c[") || !strings.Contains(src, "OBSERVABLE_INCLUDE 0 c[") {
+		t.Fatal("memory source lacks annotations")
+	}
+	p, err := sdk.Parse(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := p.LogicalErrorRate(ctx, 5000, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Detectors != len(e.Detectors) || r.LogicalRate > 0.02 {
+		t.Fatalf("annotated memory: %+v", r)
+	}
+	for _, tc := range []struct{ src, want string }{
+		{"H 0\nMEASURE 0 -> c[0]\nDETECTOR c[0]\n", "not deterministic"},
+		{"RX 0.3 0\nMEASURE 0 -> c[0]\nDETECTOR c[0]\n", "not supported"},
+		{"NOISE amplitude_damping 0.1\nX 0\nMEASURE 0 -> c[0]\nDETECTOR c[0]\n", "Pauli"},
+		{"X 0\nMEASURE 0\n", "no DETECTOR"},
+	} {
+		p, err := sdk.Parse(tc.src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.DetectorErrorModel(); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("%q: %v", tc.src, err)
+		}
+	}
+	for _, bad := range []string{"DETECTOR\nH 0\n", "DETECTOR 3\nH 0\n", "OBSERVABLE_INCLUDE c[0]\nH 0\n", "OBSERVABLE_INCLUDE 99 c[0]\nH 0\n"} {
+		if _, err := parser.Parse(bad); err == nil {
+			t.Fatalf("accepted %q", bad)
+		}
+	}
+}

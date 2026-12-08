@@ -168,6 +168,9 @@ func withOps(p *ir.Program, ops []ir.Op) *ir.Program {
 	}
 	return &ir.Program{
 		NumQubits:             p.NumQubits,
+		NumClbits:             p.NumClbits,
+		Detectors:             p.Detectors,
+		LogicalObservables:    p.LogicalObservables,
 		Ops:                   ops,
 		Params:                append([]string(nil), p.Params...),
 		Host:                  append([]ir.HostLocal(nil), p.Host...),

@@ -662,6 +662,20 @@ NOISE amplitude_damping 0.02 AT 3   // a weak qubit
 NOISE bit_flip 0.05 ON X AT 0 1
 ```
 
+**Classical register (changed in 0.11.0).** The classical register is sized separately from the qubits: it is as wide as the qubit register or as the highest classical bit named by `MEASURE q -> c[k]`, a condition or an annotation, whichever is larger. In 0.10.0 a bit index beyond the last qubit silently added idle qubits; programs that relied on a terminal `MEASURE` overwriting such bits now keep the earlier measured values. Classical results are written with c[0] rightmost.
+
+**QEC annotations (0.11.0).** `DETECTOR c[i] c[j] …` declares a parity of classical bits that is deterministic without noise; `OBSERVABLE_INCLUDE k c[i] …` adds bits to logical observable k (0–63). Both refer to the final classical register and do not change execution. For a Clifford circuit (H, S, SDG, X, Y, Z, CNOT, CZ, SWAP, MEASURE, RESET) with Pauli noise (depolarizing, bit_flip, phase_flip, phase_damping, depolarizing2, scoped or not), the SDK derives the detector error model, samples detection events and decodes them with BP+OSD (`Program.DetectorErrorModel`, `SampleDetectors`, `LogicalErrorRate`; Python `detector_error_model`; JS `qec({source})`). Noise acts as in the trajectory simulator: after each gate on its qubits, not after MEASURE or RESET. Annotations are checked to be deterministic on a stabilizer tableau first.
+
+```
+CNOT 0 2
+CNOT 1 2
+MEASURE 2 -> c[0]
+MEASURE 0 -> c[1]
+MEASURE 1 -> c[2]
+DETECTOR c[0] c[1] c[2]
+OBSERVABLE_INCLUDE 0 c[1]
+```
+
 **Custom Kraus channels (0.11.0).** `KRAUS name = [[[…], …], [[…], …], …]` declares a channel from its Kraus operators: one to d² matrices, each 2×2 (one qubit) or 4×4 (two qubits, basis index bit₀ + 2·bit₁ for the gate's first and second qubit). Entries use the same complex expressions as `UNITARY`. The operators must satisfy ΣK†K = I to within 1e-4; they are then rescaled to be exactly trace preserving. Apply the channel with the scoped noise syntax, without a probability: `NOISE name [ON <gate> …] [AT <qubit> …]`. A two-qubit channel acts on the first two qubits of multi-qubit gates. The density-matrix engine applies it exactly; the trajectory engine picks operator k with probability ‖Kₖψ‖². Batched trajectories and engines without noise support reject it. The assurance budget charges each application a rigorous trace-distance bound computed from the operators.
 
 ```

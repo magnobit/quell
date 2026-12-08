@@ -43,7 +43,7 @@ func TestMemoryCircuitDetectorsDeterministic(t *testing.T) {
 			meas := make([]int, e.NumMeas)
 			for _, line := range strings.Split(src, "\n") {
 				f := strings.Fields(line)
-				if len(f) == 0 || strings.HasPrefix(f[0], "//") || f[0] == "BARRIER" {
+				if len(f) == 0 || strings.HasPrefix(f[0], "//") || f[0] == "BARRIER" || f[0] == "DETECTOR" || f[0] == "OBSERVABLE_INCLUDE" {
 					continue
 				}
 				q, _ := strconv.Atoi(f[1])

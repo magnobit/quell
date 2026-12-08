@@ -74,6 +74,8 @@ assert.ok(Math.abs(quell.observe(bellObs, "zz") - 1) < 1e-12, "PauliSum observab
 const rabi = quell.evolve({ hamiltonian: X(0).scale(1.15), times: [0.6], observables: { z: Z(0) } });
 assert.ok(Math.abs(rabi.Expectations.z[0] - Math.cos(2.3 * 0.6)) < 1e-7, "evolve with PauliSum");
 assert.throws(() => X(0).scale([0, 1]).toQuell(), QuellError);
+const hand = quell.qec({ source: "NOISE depolarizing2 0.03 ON CNOT\nCNOT 0 2\nCNOT 1 2\nMEASURE 2 -> c[0]\nMEASURE 0 -> c[1]\nMEASURE 1 -> c[2]\nDETECTOR c[0]\nOBSERVABLE_INCLUDE 0 c[1]\n", shots: 1000 });
+assert.ok(hand.detectors === 1 && hand.dem.startsWith("error(") && hand.decoded.shots === 1000, "hand-written DEM");
 assert.throws(() => quell.sample("NOT QUELL\n"), QuellError);
 assert.throws(() => new Circuit(2).h(3), QuellError);
 console.log("wasm acceptance: all checks passed");

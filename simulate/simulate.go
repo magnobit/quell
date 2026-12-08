@@ -854,7 +854,7 @@ func runTrajectoryShots(ctx context.Context, p *ir.Program, shots, n int, noise 
 			return nil, err
 		}
 		workspace = newExecutionState(ctx, n)
-		record = make([]int, n)
+		record = make([]int, p.Clbits())
 		ops = ops[len(ops)-1:]
 	}
 	for s := 0; s < shots; s++ {
@@ -867,7 +867,7 @@ func runTrajectoryShots(ctx context.Context, p *ir.Program, shots, n int, noise 
 			clear(creg)
 		} else {
 			sv = newExecutionState(ctx, n)
-			creg = make([]int, n)
+			creg = make([]int, p.Clbits())
 		}
 		for _, op := range ops {
 			if err := applyTrajectory(ctx, sv, op, creg, noise, rng, s, 0); err != nil {
@@ -883,9 +883,9 @@ func runTrajectoryShots(ctx context.Context, p *ir.Program, shots, n int, noise 
 			k = noise.ApplyReadout(k, rng)
 			counts[k] += v
 			if captureClassical {
-				bits := make([]byte, n)
+				bits := make([]byte, len(creg))
 				for q, bit := range creg {
-					bits[n-1-q] = byte('0' + bit)
+					bits[len(creg)-1-q] = byte('0' + bit)
 				}
 				classical := string(bits)
 				classicalCounts[classical] += v

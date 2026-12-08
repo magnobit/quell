@@ -74,6 +74,7 @@ type branch struct {
 type runner struct {
 	ctx      context.Context
 	n        int
+	clbits   int
 	noise    compiled
 	classic  bool // measurements must branch on the outcome
 	maxB     int
@@ -105,7 +106,7 @@ func Run(ctx context.Context, p *ir.Program, opt Options) (*Result, error) {
 	if n > maxQ {
 		return nil, fmt.Errorf("densitymatrix: %d qubits exceeds the limit of %d (a density matrix needs %d bytes)", n, maxQ, Bytes(n))
 	}
-	r := &runner{ctx: ctx, n: n, maxB: opt.MaxBranches, memBytes: opt.MemoryBytes}
+	r := &runner{ctx: ctx, n: n, clbits: p.Clbits(), maxB: opt.MaxBranches, memBytes: opt.MemoryBytes}
 	if r.maxB <= 0 {
 		r.maxB = DefaultMaxBranches
 	}
@@ -142,7 +143,7 @@ func Run(ctx context.Context, p *ir.Program, opt Options) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	branches := []branch{{rho: rho, creg: make([]int, n)}}
+	branches := []branch{{rho: rho, creg: make([]int, p.Clbits())}}
 	initialized := time.Now()
 	if branches, err = r.exec(branches, ops, 0); err != nil {
 		return nil, err
@@ -217,7 +218,7 @@ func Run(ctx context.Context, p *ir.Program, opt Options) (*Result, error) {
 			}
 			for x, v := range diag[i] {
 				if v > 0 {
-					res.ClassicalProbabilities[bits(withMeasured(b.creg, x))] += v / total
+					res.ClassicalProbabilities[bits(withMeasured(b.creg, x, n))] += v / total
 				}
 			}
 		}
@@ -248,7 +249,7 @@ func Run(ctx context.Context, p *ir.Program, opt Options) (*Result, error) {
 		if opt.CaptureClassical {
 			creg := branches[bi].creg
 			if terminal {
-				creg = withMeasured(creg, x)
+				creg = withMeasured(creg, x, n)
 			}
 			c := bits(creg)
 			res.ClassicalCounts[c]++
@@ -454,7 +455,7 @@ func (r *runner) measure(branches []branch, op ir.Op) ([]branch, error) {
 		if i < len(op.MeasTargets) {
 			dst = op.MeasTargets[i]
 		}
-		if dst < 0 || dst >= r.n {
+		if dst < 0 || dst >= r.clbits {
 			return nil, fmt.Errorf("densitymatrix: MEASURE target c[%d] out of range", dst)
 		}
 		if !r.classic {
@@ -579,9 +580,9 @@ func bits(creg []int) string {
 	return b.String()
 }
 
-func withMeasured(creg []int, x int) []int {
+func withMeasured(creg []int, x, n int) []int {
 	out := append([]int(nil), creg...)
-	for q := range out {
+	for q := 0; q < n && q < len(out); q++ { // c[q] <- qubit q; wider bits are kept
 		out[q] = x >> uint(q) & 1
 	}
 	return out
