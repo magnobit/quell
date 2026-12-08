@@ -147,6 +147,19 @@ class Runtime(unittest.TestCase):
         with self.assertRaises(QuellBuildError):
             Circuit(1).noise("readout", 0.1, at=[0])
 
+    def test_evolve(self):
+        import math
+        times = [0.3, 0.6, 0.9]
+        rabi = self.client.evolve(1.15 * q.X(0), times, observables={"z": q.Z(0)})
+        for t, z in zip(times, rabi["expectations"]["z"]):
+            self.assertAlmostEqual(z, math.cos(2.3 * t), places=7)
+        gamma = 0.8
+        t1 = self.client.evolve(0 * q.Z(0), times, qubits=1, initial=Circuit(1).x(0),
+                                collapse=[math.sqrt(gamma) * q.lowering(0)], observables={"z": q.Z(0)})
+        self.assertEqual(t1["method"], "lindblad")
+        for t, z in zip(times, t1["expectations"]["z"]):
+            self.assertAlmostEqual(z, 1 - 2 * math.exp(-gamma * t), places=7)
+
     def test_module_helpers(self):
         res = q.sample(Circuit(1).x(0).measure_all(), shots=10, seed=1)
         self.assertEqual(res["counts"], {"1": 10})

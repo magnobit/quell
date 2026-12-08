@@ -15,7 +15,7 @@ import time
 from typing import Any, Mapping, NotRequired, TypedDict, cast
 
 from .circuit import Circuit, QuellBuildError
-from .pauli import I, PauliSum, X, Y, Z
+from .pauli import I, PauliSum, X, Y, Z, lowering, number, raising
 
 SCHEMA = "quell-sdk-v1"
 LANGUAGE_VERSIONS = ("0.10.0", "0.11.0")
@@ -410,6 +410,35 @@ class QuellClient:
         self._has("library")
         return str(self._request("library", name=name.replace("_", "-"), args=args)["source"])
 
+    def evolve(self, hamiltonian: PauliSum, times: list[float], *, qubits: int | None = None,
+               collapse: list[PauliSum] | None = None,
+               initial: "Circuit | str | list[complex] | None" = None,
+               initial_params: Mapping[str, float] | None = None,
+               observables: Mapping[str, PauliSum] | None = None,
+               max_step: float = 0.0) -> dict[str, Any]:
+        """Time evolution with hbar = 1: Schrodinger without collapse
+        operators (up to 20 qubits), Lindblad with them (up to 8). Collapse
+        operators carry their rates, e.g. ``(0.1 ** 0.5) * lowering(0)``.
+        initial is a Circuit or Quell source (its final state), amplitudes,
+        or None for |0...0>. Returns times, expectations, probabilities."""
+        self._has("evolve")
+        ops = [hamiltonian, *(collapse or []), *dict(observables or {}).values()]
+        n = qubits if qubits is not None else max([q for o in ops for q in o.qubits] + [0]) + 1
+        spec: dict[str, Any] = {
+            "qubits": n, "hamiltonian": hamiltonian.to_terms(), "times": [float(t) for t in times],
+            "collapse": [c.to_terms() for c in collapse or []],
+            "observables": {k: v.to_terms() for k, v in dict(observables or {}).items()},
+        }
+        if max_step:
+            spec["max_step"] = float(max_step)
+        if isinstance(initial, (Circuit, str, Program)):
+            spec["initial_source"] = self._source(initial)
+            if initial_params:
+                spec["initial_params"] = self._params(initial_params)
+        elif initial is not None:
+            spec["initial"] = [[complex(a).real, complex(a).imag] for a in initial]
+        return self._request("evolve", evolve=spec)
+
     def get_evidence(self, result: Execution | Conversion) -> dict[str, Any]:
         """Build a detached JSON envelope for a client result."""
         data = json.loads(json.dumps(result, allow_nan=False))
@@ -473,3 +502,8 @@ def translate(program: Program | Circuit | str, target: str, **kwargs: Any) -> s
 def library(name: str, **args: Any) -> str:
     """``quell_sdk.library("grover", n=3, marked=[5])`` with the shared client."""
     return client().library(name, **args)
+
+
+def evolve(hamiltonian: PauliSum, times: list[float], **kwargs: Any) -> dict[str, Any]:
+    """``quell_sdk.evolve(0.5 * X(0), [0.5, 1.0], observables={"z": Z(0)})``."""
+    return client().evolve(hamiltonian, times, **kwargs)

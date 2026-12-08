@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from numbers import Number
 
-__all__ = ["PauliSum", "X", "Y", "Z", "I"]
+__all__ = ["PauliSum", "X", "Y", "Z", "I", "lowering", "raising", "number"]
 
 _PRODUCT = {
     ("X", "Y"): (1j, "Z"), ("Y", "X"): (-1j, "Z"),
@@ -113,6 +113,11 @@ class PauliSum:
             parts.append(f"{sign}{abs(c)!r} * {ops}")
         return "".join(parts)
 
+    def to_terms(self) -> list[dict]:
+        """Transport form: [{"re": ..., "im": ..., "ops": "X0 Z1"}, ...]."""
+        return [{"re": v.real, "im": v.imag, "ops": " ".join(f"{p}{q}" for q, p in key)}
+                for key, v in sorted(self.terms.items())]
+
     def __repr__(self) -> str:
         if self.is_hermitian():
             return f"PauliSum({self.to_quell()})"
@@ -123,3 +128,6 @@ def X(q: int) -> PauliSum: return PauliSum({((q, "X"),): 1})
 def Y(q: int) -> PauliSum: return PauliSum({((q, "Y"),): 1})
 def Z(q: int) -> PauliSum: return PauliSum({((q, "Z"),): 1})
 def I() -> PauliSum: return PauliSum({(): 1})
+def lowering(q: int) -> PauliSum: return 0.5 * X(q) + 0.5j * Y(q)   # sigma- = |0><1|
+def raising(q: int) -> PauliSum: return 0.5 * X(q) - 0.5j * Y(q)    # sigma+ = |1><0|
+def number(q: int) -> PauliSum: return 0.5 * I() - 0.5 * Z(q)       # |1><1|

@@ -87,6 +87,13 @@ class Quell {
   }
   /** State vector as [re, im] pairs (at most 16 qubits). */
   state(program, { params = {} } = {}) { return this.#call("state", program, { params }).amplitudes; }
+  /**
+   * Time evolution (hbar = 1). Operators are lists of terms {re, im?, ops: "X0 Z1"}:
+   * evolve({ qubits: 1, hamiltonian: [{ re: 0.5, ops: "X0" }], times: [0.5, 1],
+   *          collapse: [[{ re: 0.5, ops: "X0" }, { re: 0, im: 0.5, ops: "Y0" }]],
+   *          observables: { z: [{ re: 1, ops: "Z0" }] } })
+   */
+  evolve(spec) { return this.#call("evolve", undefined, { evolve: spec }); }
   /** Library circuit source, e.g. library("grover", { n: 3, marked: [5] }). */
   library(name, args = {}) { return this.#call("library", undefined, { name, args }); }
   /** Code for qiskit, openqasm, openqasm2, cirq, braket or qsharp. */

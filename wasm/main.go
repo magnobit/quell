@@ -37,6 +37,7 @@ type request struct {
 	LearningRate float64            `json:"learningRate"`
 	Target       string             `json:"target"`
 	Sampling     string             `json:"strategy"`
+	Evolve       *sdk.EvolveSpec    `json:"evolve"`
 	Name         string             `json:"name"`
 	Args         map[string]any     `json:"args"`
 	TimeoutMS    int                `json:"timeoutMs"`
@@ -83,7 +84,7 @@ func handle(op string, fn func(context.Context, request, *sdk.Program) (any, err
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
 		var p *sdk.Program
-		if op != "info" && op != "library" {
+		if op != "info" && op != "library" && op != "evolve" {
 			var err error
 			if p, err = sdk.Parse(req.Source); err != nil {
 				return reply(nil, err)
@@ -144,6 +145,12 @@ func main() {
 				pairs[i] = [2]float64{real(a), imag(a)}
 			}
 			return map[string]any{"amplitudes": pairs}, nil
+		}),
+		"evolve": handle("evolve", func(ctx context.Context, r request, _ *sdk.Program) (any, error) {
+			if r.Evolve == nil {
+				return nil, fmt.Errorf("evolve needs an evolve object")
+			}
+			return sdk.EvolveFromSpec(ctx, *r.Evolve)
 		}),
 		"library": handle("library", func(_ context.Context, r request, _ *sdk.Program) (any, error) {
 			c, err := sdk.Library(r.Name, r.Args)

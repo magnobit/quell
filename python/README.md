@@ -29,6 +29,14 @@ noisy = q.Circuit(1).observable("z", "Z(0)").noise("depolarizing", 0.1).x(0)
 print(q.observe(noisy, "z", engine="density-matrix"))      # exact with noise
 
 print(q.translate(bell, "qiskit"))                          # or openqasm, cirq, braket, qsharp
+
+# Time evolution (Schrodinger, or Lindblad with collapse operators)
+res = q.evolve(0.5 * q.X(0), [0.5, 1.0], collapse=[0.3 * q.lowering(0)], observables={"z": q.Z(0)})
+
+# Algorithms, scoped noise, batched noisy sampling
+grover = q.library("grover", n=3, marked=[5])
+noisy = q.Circuit(3).noise("depolarizing2", 0.01, on=["CNOT"]).h(0).cx(0, 1).cx(1, 2).measure_all()
+q.sample(noisy, shots=100_000, strategy="batched-trajectories")
 ```
 
 Quell source text works anywhere a `Circuit` does: `q.sample("H 0\nCNOT 0 1\nMEASURE\n")`.

@@ -51,6 +51,8 @@ const grover = quell.library("grover", { n: 3, marked: [5] });
 const gc = quell.sample(grover.source, { shots: 1000, seed: 4 }).counts;
 const marked = Object.entries(gc).filter(([k]) => (parseInt(k, 2) & 7) === 5).reduce((a, [, v]) => a + v, 0);
 assert.ok(marked > 800, `grover hits ${marked}`);
+const ev = quell.evolve({ qubits: 1, hamiltonian: [{ re: 1.15, ops: "X0" }], times: [0.3, 0.6], observables: { z: [{ re: 1, ops: "Z0" }] } });
+assert.ok(Math.abs(ev.Expectations.z[1] - Math.cos(2.3 * 0.6)) < 1e-7, "evolve rabi");
 assert.throws(() => quell.sample("NOT QUELL\n"), QuellError);
 assert.throws(() => new Circuit(2).h(3), QuellError);
 console.log("wasm acceptance: all checks passed");

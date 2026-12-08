@@ -36,19 +36,20 @@ type sdkRequest struct {
 	TimeoutMS int                `json:"timeout_ms"`
 	// Fields for the v1.1 operations (sample, observe, gradient, minimize,
 	// state, translate). Older clients never send them.
-	Engine         string         `json:"engine,omitempty"`
-	Observables    []string       `json:"observables,omitempty"`
-	Observable     string         `json:"observable,omitempty"`
-	Method         string         `json:"method,omitempty"`
-	Wrt            []string       `json:"wrt,omitempty"`
-	Optimizer      string         `json:"optimizer,omitempty"`
-	MaxIterations  int            `json:"max_iterations,omitempty"`
-	MaxEvaluations int            `json:"max_evaluations,omitempty"`
-	LearningRate   float64        `json:"learning_rate,omitempty"`
-	Target         string         `json:"target,omitempty"`
-	Sampling       string         `json:"sampling_strategy,omitempty"`
-	Name           string         `json:"name,omitempty"`
-	Args           map[string]any `json:"args,omitempty"`
+	Engine         string          `json:"engine,omitempty"`
+	Observables    []string        `json:"observables,omitempty"`
+	Observable     string          `json:"observable,omitempty"`
+	Method         string          `json:"method,omitempty"`
+	Wrt            []string        `json:"wrt,omitempty"`
+	Optimizer      string          `json:"optimizer,omitempty"`
+	MaxIterations  int             `json:"max_iterations,omitempty"`
+	MaxEvaluations int             `json:"max_evaluations,omitempty"`
+	LearningRate   float64         `json:"learning_rate,omitempty"`
+	Target         string          `json:"target,omitempty"`
+	Sampling       string          `json:"sampling_strategy,omitempty"`
+	Evolve         *sdk.EvolveSpec `json:"evolve,omitempty"`
+	Name           string          `json:"name,omitempty"`
+	Args           map[string]any  `json:"args,omitempty"`
 }
 
 type sdkProblem struct {
@@ -115,7 +116,7 @@ func executeSDK(ctx context.Context, req sdkRequest) (any, *sdkProblem) {
 		if err != nil {
 			return problem("runtime_unavailable", err, nil)
 		}
-		return map[string]any{"language": compile.LanguageVersion, "ir": compile.IRVersion, "compiler": compile.CompilerVersion, "cli_version": version, "build": compile.BuildIdentity(), "identity": identity, "operations": []string{"validate", "compile", "convert", "run", "verify", "cpu-plan", "run-native", "sample", "observe", "gradient", "minimize", "state", "translate", "library"}, "library": sdk.LibraryNames(), "targets": []string{"openqasm-3"}, "translate_targets": sdk.Targets(), "engines": sdkEngineNames(), "conversion_schema": assurance.InteropSchema}, nil
+		return map[string]any{"language": compile.LanguageVersion, "ir": compile.IRVersion, "compiler": compile.CompilerVersion, "cli_version": version, "build": compile.BuildIdentity(), "identity": identity, "operations": []string{"validate", "compile", "convert", "run", "verify", "cpu-plan", "run-native", "sample", "observe", "gradient", "minimize", "state", "translate", "library", "evolve"}, "library": sdk.LibraryNames(), "targets": []string{"openqasm-3"}, "translate_targets": sdk.Targets(), "engines": sdkEngineNames(), "conversion_schema": assurance.InteropSchema}, nil
 	case "validate":
 		c, err := parser.ParseContext(ctx, req.Source)
 		if err != nil {
@@ -196,6 +197,19 @@ func executeSDK(ctx context.Context, req sdkRequest) (any, *sdkProblem) {
 		return data, nil
 	case "sample", "observe", "gradient", "minimize", "state", "translate":
 		return executeSDKv11(ctx, req, problem)
+	case "evolve":
+		if req.Evolve == nil {
+			return problem("invalid_input", fmt.Errorf("evolve needs an evolve object"), nil)
+		}
+		res, err := sdk.EvolveFromSpec(ctx, *req.Evolve)
+		if err != nil {
+			return problem("invalid_input", err, nil)
+		}
+		data := map[string]any{"times": res.Times, "expectations": res.Expectations, "steps": res.Steps, "method": res.Method}
+		if len(res.Probabilities) <= 1<<sdkMaxReturnedQubits {
+			data["probabilities"] = res.Probabilities
+		}
+		return data, nil
 	case "library":
 		c, err := sdk.Library(req.Name, req.Args)
 		if err != nil {
