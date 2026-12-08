@@ -105,6 +105,61 @@ func TestUnitaryDeclarationExact(t *testing.T) {
 	}
 }
 
+// Three-qubit declarations use the Shannon decomposition (at most 24
+// CNOTs) and are exact, including permutations such as Toffoli and Fredkin.
+func TestUnitaryThreeQubitCNOTCount(t *testing.T) {
+	rng := rand.New(rand.NewSource(31))
+	count := func(src string) int {
+		c, err := parser.Parse(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, in := range c.Instructions {
+			if in.Gate == "CNOT" {
+				n++
+			}
+		}
+		return n
+	}
+	perm := func(f func(int) int) [][]complex128 {
+		m := make([][]complex128, 8)
+		for i := range m {
+			m[i] = make([]complex128, 8)
+		}
+		for i := 0; i < 8; i++ {
+			m[f(i)][i] = 1
+		}
+		return m
+	}
+	cases := [][][]complex128{
+		perm(func(i int) int { // Toffoli: controls 0, 1, target 2
+			if i&3 == 3 {
+				return i ^ 4
+			}
+			return i
+		}),
+		perm(func(i int) int { // Fredkin: control 0 swaps 1 and 2
+			if i&1 == 1 && (i>>1&1) != (i>>2&1) {
+				return i ^ 6
+			}
+			return i
+		}),
+	}
+	for trial := 0; trial < 20; trial++ {
+		cases = append(cases, randomUnitary(rng, 8))
+	}
+	for k, u := range cases {
+		src := "UNITARY g a b c = " + matrixLiteral(u) + "\ng 0 1 2"
+		if dev := equalUpToPhase(unitaryOf(t, 3, src), u); dev > 1e-9 {
+			t.Fatalf("case %d: deviation %.3g", k, dev)
+		}
+		if n := count(src); n > 24 {
+			t.Fatalf("case %d: %d CNOTs (Shannon decomposition not used)", k, n)
+		}
+	}
+}
+
 // Two-qubit declarations use at most 3 CNOTs (KAK) and are exact.
 func TestUnitaryTwoQubitCNOTCount(t *testing.T) {
 	rng := rand.New(rand.NewSource(23))

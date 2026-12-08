@@ -480,6 +480,12 @@ func decomposeUnitary(u [][]complex128, params []string) []string {
 		}
 		// Fall back to Givens rotations (exact, more CNOTs).
 	}
+	if n == 3 {
+		if out, err := decomposeThreeQubit(u, params[0], params[1], params[2]); err == nil {
+			return out
+		}
+		// Fall back to Givens rotations (exact, more CNOTs).
+	}
 	gray := make([]int, d)
 	for k := range gray {
 		gray[k] = k ^ (k >> 1)
