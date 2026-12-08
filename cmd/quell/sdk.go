@@ -48,6 +48,7 @@ type sdkRequest struct {
 	Target         string          `json:"target,omitempty"`
 	Sampling       string          `json:"sampling_strategy,omitempty"`
 	Evolve         *sdk.EvolveSpec `json:"evolve,omitempty"`
+	QEC            *sdk.QECSpec    `json:"qec,omitempty"`
 	Name           string          `json:"name,omitempty"`
 	Args           map[string]any  `json:"args,omitempty"`
 }
@@ -116,7 +117,7 @@ func executeSDK(ctx context.Context, req sdkRequest) (any, *sdkProblem) {
 		if err != nil {
 			return problem("runtime_unavailable", err, nil)
 		}
-		return map[string]any{"language": compile.LanguageVersion, "ir": compile.IRVersion, "compiler": compile.CompilerVersion, "cli_version": version, "build": compile.BuildIdentity(), "identity": identity, "operations": []string{"validate", "compile", "convert", "run", "verify", "cpu-plan", "run-native", "sample", "observe", "gradient", "minimize", "state", "translate", "library", "evolve"}, "library": sdk.LibraryNames(), "targets": []string{"openqasm-3"}, "translate_targets": sdk.Targets(), "engines": sdkEngineNames(), "conversion_schema": assurance.InteropSchema}, nil
+		return map[string]any{"language": compile.LanguageVersion, "ir": compile.IRVersion, "compiler": compile.CompilerVersion, "cli_version": version, "build": compile.BuildIdentity(), "identity": identity, "operations": []string{"validate", "compile", "convert", "run", "verify", "cpu-plan", "run-native", "sample", "observe", "gradient", "minimize", "state", "translate", "library", "evolve", "qec"}, "library": sdk.LibraryNames(), "targets": []string{"openqasm-3"}, "translate_targets": sdk.Targets(), "engines": sdkEngineNames(), "conversion_schema": assurance.InteropSchema}, nil
 	case "validate":
 		c, err := parser.ParseContext(ctx, req.Source)
 		if err != nil {
@@ -208,6 +209,15 @@ func executeSDK(ctx context.Context, req sdkRequest) (any, *sdkProblem) {
 		data := map[string]any{"times": res.Times, "expectations": res.Expectations, "steps": res.Steps, "method": res.Method}
 		if len(res.Probabilities) <= 1<<sdkMaxReturnedQubits {
 			data["probabilities"] = res.Probabilities
+		}
+		return data, nil
+	case "qec":
+		if req.QEC == nil {
+			return problem("invalid_input", fmt.Errorf("qec needs a qec object"), nil)
+		}
+		data, err := sdk.QECFromSpec(ctx, *req.QEC)
+		if err != nil {
+			return problem("invalid_input", err, nil)
 		}
 		return data, nil
 	case "library":

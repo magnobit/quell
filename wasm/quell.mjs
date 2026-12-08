@@ -94,6 +94,9 @@ class Quell {
    *          observables: { z: [{ re: 1, ops: "Z0" }] } })
    */
   evolve(spec) { return this.#call("evolve", undefined, { evolve: spec }); }
+  /** QEC: qec({ family: "surface", size: 3, p: 0.03, shots: 10000 }) returns
+   * the code's checks and logicals and, with p, a BP+OSD logical error rate. */
+  qec(spec) { return this.#call("qec", undefined, { qec: { ...spec, seed: spec.seed === undefined ? undefined : String(spec.seed) } }); }
   /** Library circuit source, e.g. library("grover", { n: 3, marked: [5] }). */
   library(name, args = {}) { return this.#call("library", undefined, { name, args }); }
   /** Code for qiskit, openqasm, openqasm2, cirq, braket or qsharp. */

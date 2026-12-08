@@ -50,6 +50,19 @@ Quell source text works anywhere a `Circuit` does: `q.sample("H 0\nCNOT 0 1\nMEA
 
 `q.QuellClient(executable=None, timeout=30, expected_sha256=None)` gives the same methods (`sample`, `observe`, `gradient`, `minimize`, `state`, `translate`, plus `validate`, `compile`, `run`, `verify`) with an explicit executable or hash pin.
 
+## Error correction
+
+```python
+code = q.qec("surface", 3)                    # checks hx/hz and logicals lx/lz
+cc = q.qec("surface", 5, p=0.03, shots=20000)  # BP + OSD-CS decoding
+print(cc["code_capacity"]["logical_error_rate"], cc["code_capacity"]["ci95"])
+```
+
+Families: `repetition` (n), `steane`, `surface` (odd distance),
+`hgp-repetition` (hypergraph product of two repetition codes, a qLDPC
+construction). Noise is code-capacity: independent `bit_flip` or
+`depolarizing` errors on data qubits, perfect syndrome measurement.
+
 ## Build wheels
 
 ```bash

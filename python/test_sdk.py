@@ -160,6 +160,15 @@ class Runtime(unittest.TestCase):
         for t, z in zip(times, t1["expectations"]["z"]):
             self.assertAlmostEqual(z, 1 - 2 * math.exp(-gamma * t), places=7)
 
+    def test_qec(self):
+        code = self.client.qec("surface", 3)
+        self.assertEqual((code["n"], code["k"], len(code["hx"]), len(code["hz"])), (9, 1, 4, 4))
+        d3 = self.client.qec("surface", 3, p=0.03, shots=20000, seed=1)["code_capacity"]
+        d5 = self.client.qec("surface", 5, p=0.03, shots=20000, seed=1)["code_capacity"]
+        self.assertLess(d5["ci95"][1], d3["ci95"][0])
+        with self.assertRaises(q.InvalidInput):
+            self.client.qec("toric", 3)
+
     def test_module_helpers(self):
         res = q.sample(Circuit(1).x(0).measure_all(), shots=10, seed=1)
         self.assertEqual(res["counts"], {"1": 10})

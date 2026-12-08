@@ -439,6 +439,20 @@ class QuellClient:
             spec["initial"] = [[complex(a).real, complex(a).imag] for a in initial]
         return self._request("evolve", evolve=spec)
 
+    def qec(self, family: str, size: int = 0, *, p: float = 0.0, noise: str = "bit_flip",
+            shots: int = 10000, osd: bool = True, seed: int = 1) -> dict[str, Any]:
+        """A CSS code (repetition, steane, surface, hgp-repetition) with its
+        check matrices and logicals; with p > 0 also a code-capacity logical
+        error rate under bit_flip or depolarizing noise, decoded by belief
+        propagation with OSD-CS (osd=False for plain BP)."""
+        self._has("qec")
+        spec: dict[str, Any] = {"family": family, "size": int(size)}
+        if p:
+            spec.update(p=float(p), noise=noise, shots=int(shots), seed=str(int(seed)))
+            if not osd:
+                spec["no_osd"] = True
+        return self._request("qec", qec=spec)
+
     def get_evidence(self, result: Execution | Conversion) -> dict[str, Any]:
         """Build a detached JSON envelope for a client result."""
         data = json.loads(json.dumps(result, allow_nan=False))
@@ -502,6 +516,11 @@ def translate(program: Program | Circuit | str, target: str, **kwargs: Any) -> s
 def library(name: str, **args: Any) -> str:
     """``quell_sdk.library("grover", n=3, marked=[5])`` with the shared client."""
     return client().library(name, **args)
+
+
+def qec(family: str, size: int = 0, **kwargs: Any) -> dict[str, Any]:
+    """``quell_sdk.qec("surface", 3, p=0.03)``."""
+    return client().qec(family, size, **kwargs)
 
 
 def evolve(hamiltonian: PauliSum, times: list[float], **kwargs: Any) -> dict[str, Any]:

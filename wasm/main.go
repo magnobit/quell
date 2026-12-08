@@ -38,6 +38,7 @@ type request struct {
 	Target       string             `json:"target"`
 	Sampling     string             `json:"strategy"`
 	Evolve       *sdk.EvolveSpec    `json:"evolve"`
+	QEC          *sdk.QECSpec       `json:"qec"`
 	Name         string             `json:"name"`
 	Args         map[string]any     `json:"args"`
 	TimeoutMS    int                `json:"timeoutMs"`
@@ -84,7 +85,7 @@ func handle(op string, fn func(context.Context, request, *sdk.Program) (any, err
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
 		var p *sdk.Program
-		if op != "info" && op != "library" && op != "evolve" {
+		if op != "info" && op != "library" && op != "evolve" && op != "qec" {
 			var err error
 			if p, err = sdk.Parse(req.Source); err != nil {
 				return reply(nil, err)
@@ -151,6 +152,12 @@ func main() {
 				return nil, fmt.Errorf("evolve needs an evolve object")
 			}
 			return sdk.EvolveFromSpec(ctx, *r.Evolve)
+		}),
+		"qec": handle("qec", func(ctx context.Context, r request, _ *sdk.Program) (any, error) {
+			if r.QEC == nil {
+				return nil, fmt.Errorf("qec needs a qec object")
+			}
+			return sdk.QECFromSpec(ctx, *r.QEC)
 		}),
 		"library": handle("library", func(_ context.Context, r request, _ *sdk.Program) (any, error) {
 			c, err := sdk.Library(r.Name, r.Args)
