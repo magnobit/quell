@@ -27,6 +27,12 @@ type pop struct {
 	cbits []int // MEASURE targets
 	noise []pauliLocation
 	flip  []float64 // MEASURE: probability each recorded result is flipped
+	// IF with Pauli bodies: the condition's classical bits and value, and
+	// the Pauli applied on each branch (also as ops for the tableau).
+	condBits         []int
+	condEq           int
+	thenOps, elseOps []ir.Op
+	diffX, diffZ     []byte // Then (+) Else Pauli, applied when the condition flips
 }
 
 type pauliLocation struct {
@@ -97,6 +103,13 @@ func newProgramQEC(p *ir.Program) (*programQEC, error) {
 				continue
 			case ir.OpRESET:
 				g.ops = append(g.ops, pop{kind: op.Kind, q: op.Qubits})
+				continue
+			case ir.OpIF:
+				po, err := g.feedForward(op, p)
+				if err != nil {
+					return err
+				}
+				g.ops = append(g.ops, po)
 				continue
 			case ir.OpH, ir.OpS, ir.OpSDG, ir.OpX, ir.OpY, ir.OpZ, ir.OpCNOT, ir.OpCZ, ir.OpSWAP:
 			default:
@@ -186,6 +199,59 @@ func newProgramQEC(p *ir.Program) (*programQEC, error) {
 	return g, nil
 }
 
+// feedForward accepts IF on one classical bit (c[k] == v) or on two
+// (c[a] == c[b]) whose branches apply only Pauli gates without noise.
+func (g *programQEC) feedForward(op ir.Op, p *ir.Program) (pop, error) {
+	po := pop{kind: ir.OpIF, condEq: op.CondEq, diffX: make([]byte, g.nq), diffZ: make([]byte, g.nq)}
+	switch {
+	case op.CondCbit < 0:
+		return po, fmt.Errorf("sdk: IF on the whole classical register is not supported in detector error models; test single bits (IF c[k] == 1)")
+	case op.CondRightBit >= 0:
+		po.condBits = []int{op.CondCbit, op.CondRightBit}
+	default:
+		po.condBits = []int{op.CondCbit}
+	}
+	for _, b := range po.condBits {
+		if b >= g.nc {
+			return po, fmt.Errorf("sdk: IF reads c[%d] outside the classical register", b)
+		}
+	}
+	po.thenOps = op.Then
+	if len(po.thenOps) == 0 && op.Body != nil {
+		po.thenOps = []ir.Op{*op.Body}
+	}
+	po.elseOps = op.Else
+	noisy := p.NoiseDepolarizing > 0 || p.NoisePhaseDamping > 0 || p.NoiseBitFlip > 0
+	for _, branch := range [][]ir.Op{po.thenOps, po.elseOps} {
+		for _, b := range branch {
+			switch b.Kind {
+			case ir.OpBARRIER:
+				continue
+			case ir.OpX, ir.OpY, ir.OpZ:
+			default:
+				return po, fmt.Errorf("sdk: IF branches may only apply Pauli gates (X, Y, Z) in detector error models, found %s", b.Kind)
+			}
+			hit := noisy
+			for _, r := range p.NoiseRules {
+				if r.P > 0 && r.Channel != ir.MeasureFlipChannel && r.MatchesGate(string(b.Kind)) && r.OnQubit(b.Qubits[0]) {
+					hit = true
+				}
+			}
+			if hit {
+				return po, fmt.Errorf("sdk: noise acts on the conditional %s; scope NOISE with ON so it skips gates inside IF (their execution depends on measurement results)", b.Kind)
+			}
+			q := b.Qubits[0]
+			if b.Kind == ir.OpX || b.Kind == ir.OpY {
+				po.diffX[q] ^= 1
+			}
+			if b.Kind == ir.OpZ || b.Kind == ir.OpY {
+				po.diffZ[q] ^= 1
+			}
+		}
+	}
+	return po, nil
+}
+
 // propagate runs the frame from op index `from` (after its noise when
 // afterNoise) and returns the final per-classical-bit flips.
 func (g *programQEC) propagate(x, z []byte, from int, inject func(loc pauliLocation, x, z []byte), init []byte, measErr func(p float64) bool) []byte {
@@ -222,6 +288,17 @@ func (g *programQEC) propagate(x, z []byte, from int, inject func(loc pauliLocat
 		case ir.OpRESET:
 			for _, q := range o.q {
 				x[q], z[q] = 0, 0
+			}
+		case ir.OpIF:
+			var c byte
+			for _, b := range o.condBits {
+				c ^= flip[b]
+			}
+			if c == 1 { // the other branch runs: frame gains Then (+) Else
+				for q := range x {
+					x[q] ^= o.diffX[q]
+					z[q] ^= o.diffZ[q]
+				}
 			}
 		}
 		if inject != nil {
@@ -400,6 +477,27 @@ func (g *programQEC) checkDeterministic(seed int64) error {
 				for _, q := range o.q {
 					if t.MeasureZ(q, rng) == 1 {
 						t.X(q)
+					}
+				}
+			case ir.OpIF:
+				var ok bool
+				if len(o.condBits) == 2 {
+					ok = creg[o.condBits[0]] == creg[o.condBits[1]]
+				} else {
+					ok = creg[o.condBits[0]] == o.condEq
+				}
+				branch := o.elseOps
+				if ok {
+					branch = o.thenOps
+				}
+				for _, b := range branch {
+					switch b.Kind {
+					case ir.OpX:
+						t.X(b.Qubits[0])
+					case ir.OpY:
+						t.Y(b.Qubits[0])
+					case ir.OpZ:
+						t.Z(b.Qubits[0])
 					}
 				}
 			}

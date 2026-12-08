@@ -175,6 +175,79 @@ func TestMeasureFlipDetectors(t *testing.T) {
 	}
 }
 
+// Feed-forward: teleport |0> from qubit 0 to qubit 2 with classically
+// controlled X and Z corrections; the teleported bit is a deterministic
+// detector. DEM, frame sampler and state-vector trajectories agree.
+func TestFeedForwardDetectors(t *testing.T) {
+	src := `NOISE depolarizing 0.02 ON H CNOT
+NOISE measure_flip 0.03 AT 0 1
+H 1
+CNOT 1 2
+CNOT 0 1
+H 0
+MEASURE 0 -> c[0]
+MEASURE 1 -> c[1]
+IF c[1] == 1 {
+  X 2
+}
+IF c[0] == 1 {
+  Z 2
+}
+MEASURE 2 -> c[2]
+DETECTOR c[2]
+OBSERVABLE_INCLUDE 0 c[2]
+`
+	p, err := sdk.Parse(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dem, err := p.DetectorErrorModel()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pred := 0.0
+	for _, m := range dem {
+		if len(m.Detectors) == 1 {
+			pred = pred*(1-m.P) + m.P*(1-pred)
+		}
+	}
+	c, _ := parser.Parse(src)
+	const shots = 40000
+	res, err := simulate.RunProgramOpts(ir.Lower(c), simulate.Options{Shots: shots, Seed: 8, CaptureClassical: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := 0.0
+	for reg, n := range res.ClassicalCounts {
+		if reg[len(reg)-3] == '1' {
+			got += float64(n) / shots
+		}
+	}
+	dets, _, err := p.SampleDetectors(ctx, shots, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	frame := 0.0
+	for _, d := range dets {
+		frame += float64(d[0]) / shots
+	}
+	if math.Abs(got-pred) > 5*math.Sqrt(pred/shots)+2e-3 || math.Abs(frame-pred) > 5*math.Sqrt(pred/shots)+2e-3 {
+		t.Fatalf("teleported bit error: DEM %.4f, simulator %.4f, frame sampler %.4f", pred, got, frame)
+	}
+	for _, tc := range []struct{ src, want string }{
+		{"NOISE depolarizing 0.01\nMEASURE 0 -> c[0]\nIF c[0] == 1 {\n X 1\n}\nMEASURE 1 -> c[1]\nDETECTOR c[1]\n", "conditional"},
+		{"MEASURE 0 -> c[0]\nIF c[0] == 1 {\n H 1\n}\nMEASURE 1 -> c[1]\nDETECTOR c[1]\n", "Pauli"},
+	} {
+		p, err := sdk.Parse(tc.src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.DetectorErrorModel(); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("%q: %v", tc.src, err)
+		}
+	}
+}
+
 func mustNoise(t *testing.T, p *ir.Program) densitymatrix.NoiseModel {
 	t.Helper()
 	nm, err := densitymatrix.FromProgram(p, 0)
