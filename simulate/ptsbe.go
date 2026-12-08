@@ -84,6 +84,9 @@ func pauliSites(ops []ir.Op, noise NoiseModel) ([]noiseSite, error) {
 		if r.Channel == "amplitude_damping" {
 			return nil, fmt.Errorf("%s needs Pauli noise only; amplitude damping depends on the state", StrategyBatchedTrajectories)
 		}
+		if r.Channel == ir.MeasureFlipChannel {
+			return nil, fmt.Errorf("%s does not model measure_flip; use the default sampler", StrategyBatchedTrajectories)
+		}
 		if r.Channel == ir.KrausChannel {
 			return nil, fmt.Errorf("%s needs Pauli noise only; KRAUS channel %s may depend on the state (use the default sampler or the density-matrix engine)", StrategyBatchedTrajectories, r.Name)
 		}

@@ -676,6 +676,8 @@ DETECTOR c[0] c[1] c[2]
 OBSERVABLE_INCLUDE 0 c[1]
 ```
 
+**Measurement errors (0.11.0).** `NOISE measure_flip p [AT <qubit> …]` flips the recorded result of every MEASURE on those qubits with probability p; the qubit still collapses to the true outcome. It affects the classical register (conditions, classical counts, detectors), not the final full-register sample, which `NOISE readout` governs. The density-matrix engine applies it exactly, the trajectory engine samples it, and detector error models include it. Scoping with `ON` is rejected.
+
 **Custom Kraus channels (0.11.0).** `KRAUS name = [[[…], …], [[…], …], …]` declares a channel from its Kraus operators: one to d² matrices, each 2×2 (one qubit) or 4×4 (two qubits, basis index bit₀ + 2·bit₁ for the gate's first and second qubit). Entries use the same complex expressions as `UNITARY`. The operators must satisfy ΣK†K = I to within 1e-4; they are then rescaled to be exactly trace preserving. Apply the channel with the scoped noise syntax, without a probability: `NOISE name [ON <gate> …] [AT <qubit> …]`. A two-qubit channel acts on the first two qubits of multi-qubit gates. The density-matrix engine applies it exactly; the trajectory engine picks operator k with probability ‖Kₖψ‖². Batched trajectories and engines without noise support reject it. The assurance budget charges each application a rigorous trace-distance bound computed from the operators.
 
 ```

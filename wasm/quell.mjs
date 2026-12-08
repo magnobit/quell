@@ -193,7 +193,7 @@ export class Circuit {
   }
   /** noise("depolarizing2", 0.01, { on: ["CNOT"], at: [0, 1] }) — on/at are optional. */
   noise(channel, p, { on = [], at = [] } = {}) {
-    if (!["depolarizing", "amplitude_damping", "phase_damping", "bit_flip", "phase_flip", "depolarizing2", "readout"].includes(channel)) throw new QuellError(`unknown noise channel ${channel}`);
+    if (!["depolarizing", "amplitude_damping", "phase_damping", "bit_flip", "phase_flip", "depolarizing2", "readout", "measure_flip"].includes(channel)) throw new QuellError(`unknown noise channel ${channel}`);
     if (!(p >= 0 && p <= 1)) throw new QuellError("noise probability must be in [0, 1]");
     if (channel === "readout" && (on.length || at.length)) throw new QuellError("readout noise cannot be scoped");
     let line = `NOISE ${channel} ${p}`;

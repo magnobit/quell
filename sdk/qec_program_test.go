@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/magnobit/quell/densitymatrix"
 	"github.com/magnobit/quell/internal/ir"
 	"github.com/magnobit/quell/internal/parser"
 	"github.com/magnobit/quell/sdk"
@@ -109,6 +110,78 @@ func TestHandWrittenDetectorsMatchSimulator(t *testing.T) {
 	if r.LogicalRate <= 0 || r.LogicalRate > 0.05 || r.Detectors != 6 {
 		t.Fatalf("logical %+v", r)
 	}
+}
+
+// Measurement errors: the DEM, the frame sampler, the state-vector
+// trajectories and the exact density matrix agree on detector rates.
+func TestMeasureFlipDetectors(t *testing.T) {
+	src := "NOISE measure_flip 0.05 AT 3 4\n" + repSrc
+	c, err := parser.Parse(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, _ := sdk.Parse(src)
+	dem, err := p.DetectorErrorModel()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pred := make([]float64, 6)
+	for _, m := range dem {
+		for _, d := range m.Detectors {
+			pred[d] = pred[d]*(1-m.P) + m.P*(1-pred[d])
+		}
+	}
+	const shots = 30000
+	res, err := simulate.RunProgramOpts(ir.Lower(c), simulate.Options{Shots: shots, Seed: 6, CaptureClassical: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	exact, err := densitymatrix.Run(ctx, ir.Lower(c), densitymatrix.Options{Shots: 1, Seed: 1, CaptureClassical: true, Noise: mustNoise(t, ir.Lower(c))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rate := func(dist func(yield func(reg string, w float64))) []float64 {
+		out := make([]float64, 6)
+		dist(func(reg string, w float64) {
+			bit := func(k int) int { return int(reg[len(reg)-1-k] - '0') }
+			for d, bits := range c.Detectors {
+				v := 0
+				for _, b := range bits {
+					v ^= bit(b)
+				}
+				out[d] += float64(v) * w
+			}
+		})
+		return out
+	}
+	traj := rate(func(y func(string, float64)) {
+		for reg, n := range res.ClassicalCounts {
+			y(reg, float64(n)/shots)
+		}
+	})
+	dm := rate(func(y func(string, float64)) {
+		for reg, w := range exact.ClassicalProbabilities {
+			y(reg, w)
+		}
+	})
+	for d := range pred {
+		// The DEM is first order in each fault; the density matrix is exact.
+		if math.Abs(dm[d]-pred[d]) > 2e-3 || math.Abs(traj[d]-dm[d]) > 5*math.Sqrt(dm[d]/shots)+2e-3 {
+			t.Fatalf("detector %d: DEM %.4f, density matrix %.4f, trajectories %.4f", d, pred[d], dm[d], traj[d])
+		}
+	}
+	if _, err := parser.Parse("NOISE measure_flip 0.1 ON H\nH 0\n"); err == nil {
+		t.Fatal("measure_flip accepted ON")
+	}
+}
+
+func mustNoise(t *testing.T, p *ir.Program) densitymatrix.NoiseModel {
+	t.Helper()
+	nm, err := densitymatrix.FromProgram(p, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return nm
 }
 
 func TestAnnotatedSourceAndErrors(t *testing.T) {

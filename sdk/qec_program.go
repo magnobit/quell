@@ -26,6 +26,7 @@ type pop struct {
 	q     []int
 	cbits []int // MEASURE targets
 	noise []pauliLocation
+	flip  []float64 // MEASURE: probability each recorded result is flipped
 }
 
 type pauliLocation struct {
@@ -81,7 +82,18 @@ func newProgramQEC(p *ir.Program) (*programQEC, error) {
 						cb[i] = op.MeasTargets[i]
 					}
 				}
-				g.ops = append(g.ops, pop{kind: op.Kind, q: qs, cbits: cb})
+				po := pop{kind: op.Kind, q: qs, cbits: cb, flip: make([]float64, len(qs))}
+				for _, r := range p.NoiseRules {
+					if r.Channel != ir.MeasureFlipChannel || r.P <= 0 {
+						continue
+					}
+					for i, q := range qs {
+						if r.OnQubit(q) {
+							po.flip[i] = po.flip[i]*(1-r.P) + r.P*(1-po.flip[i])
+						}
+					}
+				}
+				g.ops = append(g.ops, po)
 				continue
 			case ir.OpRESET:
 				g.ops = append(g.ops, pop{kind: op.Kind, q: op.Qubits})
@@ -108,7 +120,7 @@ func newProgramQEC(p *ir.Program) (*programQEC, error) {
 				}
 			}
 			for _, r := range p.NoiseRules {
-				if r.P <= 0 || !r.MatchesGate(string(op.Kind)) {
+				if r.P <= 0 || r.Channel == ir.MeasureFlipChannel || !r.MatchesGate(string(op.Kind)) {
 					continue
 				}
 				switch r.Channel {
@@ -176,8 +188,9 @@ func newProgramQEC(p *ir.Program) (*programQEC, error) {
 
 // propagate runs the frame from op index `from` (after its noise when
 // afterNoise) and returns the final per-classical-bit flips.
-func (g *programQEC) propagate(x, z []byte, from int, inject func(loc pauliLocation, x, z []byte)) []byte {
+func (g *programQEC) propagate(x, z []byte, from int, inject func(loc pauliLocation, x, z []byte), init []byte, measErr func(p float64) bool) []byte {
 	flip := make([]byte, g.nc)
+	copy(flip, init)
 	for i := from; i < len(g.ops); i++ {
 		o := g.ops[i]
 		switch o.kind {
@@ -201,6 +214,9 @@ func (g *programQEC) propagate(x, z []byte, from int, inject func(loc pauliLocat
 		case ir.OpMEASURE:
 			for k, q := range o.q {
 				flip[o.cbits[k]] = x[q]
+				if measErr != nil && o.flip[k] > 0 && measErr(o.flip[k]) {
+					flip[o.cbits[k]] ^= 1
+				}
 				z[q] = 0 // a Z on a Z eigenstate is a global phase
 			}
 		case ir.OpRESET:
@@ -259,7 +275,7 @@ func (g *programQEC) dem() []DEMMechanism {
 					x[ch.q[k]] ^= ch.x[k]
 					z[ch.q[k]] ^= ch.z[k]
 				}
-				dets, obs := g.signature(g.propagate(x, z, i+1, nil))
+				dets, obs := g.signature(g.propagate(x, z, i+1, nil, nil, nil))
 				if len(dets) == 0 && len(obs) == 0 {
 					continue
 				}
@@ -270,6 +286,28 @@ func (g *programQEC) dem() []DEMMechanism {
 					merged[key] = &DEMMechanism{P: ch.prob, Detectors: dets, Observables: obs}
 					order = append(order, key)
 				}
+			}
+		}
+	}
+	// Measurement errors flip one recorded bit, unless a later MEASURE
+	// overwrites it.
+	for i, o := range g.ops {
+		for k, p := range o.flip {
+			if p <= 0 {
+				continue
+			}
+			init := make([]byte, g.nc)
+			init[o.cbits[k]] = 1
+			dets, obs := g.signature(g.propagate(make([]byte, g.nq), make([]byte, g.nq), i+1, nil, init, nil))
+			if len(dets) == 0 && len(obs) == 0 {
+				continue
+			}
+			key := fmt.Sprint(dets, obs)
+			if m, ok := merged[key]; ok {
+				m.P = m.P*(1-p) + p*(1-m.P)
+			} else {
+				merged[key] = &DEMMechanism{P: p, Detectors: dets, Observables: obs}
+				order = append(order, key)
 			}
 		}
 	}
@@ -304,7 +342,7 @@ func (g *programQEC) sample(ctx context.Context, shots int, seed int64) (dets, o
 				x[c.q[k]] ^= c.x[k]
 				z[c.q[k]] ^= c.z[k]
 			}
-		})
+		}, nil, func(p float64) bool { return rng.Float64() < p })
 		dl, ol := g.signature(flip)
 		fd := make([]byte, len(g.detectors))
 		for _, d := range dl {

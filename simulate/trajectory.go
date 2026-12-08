@@ -8,6 +8,39 @@ import (
 	"github.com/magnobit/quell/internal/ir"
 )
 
+// applyMeasureFlips flips the classical result of each measured qubit with
+// the probability of the measure_flip rules covering it (measurement error:
+// the state has already collapsed to the true outcome).
+func applyMeasureFlips(op ir.Op, creg []int, n int, rules []ir.NoiseRule, rng *rand.Rand) {
+	if creg == nil || rng == nil {
+		return
+	}
+	qs := op.Qubits
+	if len(qs) == 0 {
+		qs = make([]int, n)
+		for i := range qs {
+			qs[i] = i
+		}
+	}
+	for _, r := range rules {
+		if r.Channel != ir.MeasureFlipChannel || r.P <= 0 {
+			continue
+		}
+		for i, q := range qs {
+			if !r.OnQubit(q) {
+				continue
+			}
+			dst := q
+			if i < len(op.MeasTargets) {
+				dst = op.MeasTargets[i]
+			}
+			if dst >= 0 && dst < len(creg) && rng.Float64() < r.P {
+				creg[dst] ^= 1
+			}
+		}
+	}
+}
+
 // One dispatcher for top-level and nested operations prevents nonunitary
 // operations from falling through the pure-state gate implementation.
 func applyTrajectory(ctx context.Context, sv *StateVector, op ir.Op, creg []int, noise NoiseModel, rng *rand.Rand, shot, depth int) error {
@@ -30,6 +63,7 @@ func applyTrajectory(ctx context.Context, sv *StateVector, op ir.Op, creg []int,
 		if err := applyMeasure(sv, op, creg, sv.N, rng); err != nil {
 			return err
 		}
+		applyMeasureFlips(op, creg, sv.N, noise.Rules, rng)
 	case ir.OpRESET:
 		if len(op.Qubits) != 1 {
 			return fmt.Errorf("simulate: invalid reset operand")

@@ -12,7 +12,8 @@ from .pauli import PauliSum
 __all__ = ["Circuit", "QuellBuildError"]
 
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-_NOISE = ("depolarizing", "amplitude_damping", "phase_damping", "bit_flip", "phase_flip", "depolarizing2", "readout")
+_NOISE = ("depolarizing", "amplitude_damping", "phase_damping", "bit_flip", "phase_flip", "depolarizing2", "readout",
+          "measure_flip")
 
 Angle = float | int | str
 

@@ -283,6 +283,9 @@ func FromProgram(p *ir.Program, phaseFlip float64) (NoiseModel, error) {
 		}
 	}
 	for _, r := range p.NoiseRules {
+		if r.Channel == ir.MeasureFlipChannel {
+			continue // applied to measurement records by the runner
+		}
 		ch, err := ruleChannel(r)
 		if err != nil {
 			return nm, err

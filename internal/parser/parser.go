@@ -340,10 +340,13 @@ func parseContext(ctx context.Context, src string, trace *macroTrace) (*Circuit,
 			if err != nil || math.IsNaN(rate) || math.IsInf(rate, 0) || rate < 0 || rate > 1 {
 				return nil, fmt.Errorf("line %d: NOISE rate must be a float in [0,1], got %q", lineNum, tokens[2])
 			}
-			if ch := canonicalNoiseChannel(model); len(tokens) > 3 || ch == "phase_flip" || ch == "depolarizing2" {
+			if ch := canonicalNoiseChannel(model); len(tokens) > 3 || ch == "phase_flip" || ch == "depolarizing2" || ch == MeasureFlipChannel {
 				rule, err := parseNoiseRule(model, rate, tokens[3:], namedQubits, lineNum)
 				if err != nil {
 					return nil, err
+				}
+				if rule.Channel == MeasureFlipChannel && len(rule.Gates) > 0 {
+					return nil, fmt.Errorf("line %d: measure_flip applies to MEASURE results; scope it with AT <qubits>, not ON", lineNum)
 				}
 				if rate > 0 {
 					noiseRules = append(noiseRules, rule)

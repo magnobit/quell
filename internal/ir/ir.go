@@ -409,6 +409,9 @@ func copyBitLists(in [][]int) [][]int {
 	return out
 }
 
+// MeasureFlipChannel is the Channel of a measurement-error rule.
+const MeasureFlipChannel = parser.MeasureFlipChannel
+
 // KrausChannel is the Channel of a user-declared KRAUS rule.
 const KrausChannel = parser.KrausChannel
 

@@ -114,7 +114,7 @@ func (n NoiseModel) ApplyAfterOp(sv *StateVector, op ir.Op, rng *rand.Rand) {
 		return
 	}
 	for _, r := range n.Rules {
-		if r.P <= 0 || !r.MatchesGate(string(op.Kind)) {
+		if r.P <= 0 || r.Channel == ir.MeasureFlipChannel || !r.MatchesGate(string(op.Kind)) {
 			continue
 		}
 		if r.TwoQubit() {

@@ -34,6 +34,11 @@ type NoiseRule struct {
 // KrausChannel is the Channel of a user-declared Kraus rule.
 const KrausChannel = "kraus"
 
+// MeasureFlipChannel flips the classical result of every MEASURE on the
+// rule's qubits with probability P; the qubit still collapses to the true
+// outcome. It never acts after gates.
+const MeasureFlipChannel = "measure_flip"
+
 // NoiseChannels lists the channels a NoiseRule may use.
 var NoiseChannels = []string{"depolarizing", "amplitude_damping", "phase_damping", "bit_flip", "phase_flip", "depolarizing2"}
 
@@ -110,6 +115,8 @@ func canonicalNoiseChannel(model string) string {
 		return "phase_flip"
 	case "depolarizing2", "depolarising2", "two_qubit_depolarizing", "dep2":
 		return "depolarizing2"
+	case "measure_flip", "measurement_flip", "meas_flip":
+		return MeasureFlipChannel
 	}
 	return ""
 }

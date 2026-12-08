@@ -75,6 +75,7 @@ type runner struct {
 	ctx      context.Context
 	n        int
 	clbits   int
+	measFlip []ir.NoiseRule // measure_flip rules
 	noise    compiled
 	classic  bool // measurements must branch on the outcome
 	maxB     int
@@ -106,7 +107,7 @@ func Run(ctx context.Context, p *ir.Program, opt Options) (*Result, error) {
 	if n > maxQ {
 		return nil, fmt.Errorf("densitymatrix: %d qubits exceeds the limit of %d (a density matrix needs %d bytes)", n, maxQ, Bytes(n))
 	}
-	r := &runner{ctx: ctx, n: n, clbits: p.Clbits(), maxB: opt.MaxBranches, memBytes: opt.MemoryBytes}
+	r := &runner{ctx: ctx, n: n, clbits: p.Clbits(), measFlip: measureFlipRules(p), maxB: opt.MaxBranches, memBytes: opt.MemoryBytes}
 	if r.maxB <= 0 {
 		r.maxB = DefaultMaxBranches
 	}
@@ -480,9 +481,18 @@ func (r *runner) measure(branches []branch, op ir.Op) ([]branch, error) {
 			one := b.rho.Clone()
 			b.rho.project(q, 0)
 			one.project(q, 1)
+			flip := r.flipProbability(q)
 			for bit, rho := range []*Matrix{b.rho, one} {
 				if rho.Trace() <= pruneWeight {
 					continue
+				}
+				if flip > 0 { // the record shows the wrong bit with probability flip
+					wrong := rho.Clone()
+					wrong.Scale(flip)
+					rho.Scale(1 - flip)
+					creg := append([]int(nil), b.creg...)
+					creg[dst] = 1 - bit
+					next = append(next, branch{rho: wrong, creg: creg})
 				}
 				creg := append([]int(nil), b.creg...)
 				creg[dst] = bit
@@ -495,6 +505,28 @@ func (r *runner) measure(branches []branch, op ir.Op) ([]branch, error) {
 		}
 	}
 	return branches, nil
+}
+
+func measureFlipRules(p *ir.Program) []ir.NoiseRule {
+	var out []ir.NoiseRule
+	for _, r := range p.NoiseRules {
+		if r.Channel == ir.MeasureFlipChannel && r.P > 0 {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// flipProbability combines the measure_flip rules on qubit q (independent
+// flips: an odd number of them shows the wrong bit).
+func (r *runner) flipProbability(q int) float64 {
+	p := 0.0
+	for _, rule := range r.measFlip {
+		if rule.OnQubit(q) {
+			p = p*(1-rule.P) + rule.P*(1-p)
+		}
+	}
+	return p
 }
 
 // combine sums branches with equal classical registers.

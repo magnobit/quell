@@ -349,9 +349,12 @@ func (c *Circuit) Noise(channel string, p float64) *Circuit { return c.NoiseOn(c
 // and only on the listed qubits (all when empty).
 func (c *Circuit) NoiseOn(channel string, p float64, gates []string, qubits []int) *Circuit {
 	switch channel {
-	case "depolarizing", "amplitude_damping", "phase_damping", "bit_flip", "phase_flip", "depolarizing2", "readout":
+	case "depolarizing", "amplitude_damping", "phase_damping", "bit_flip", "phase_flip", "depolarizing2", "readout", "measure_flip":
 	default:
 		return c.fail("unknown noise channel %q", channel)
+	}
+	if channel == "measure_flip" && len(gates) > 0 {
+		return c.fail("measure_flip applies to MEASURE results; scope it with qubits, not gates")
 	}
 	if channel == "readout" && (len(gates) > 0 || len(qubits) > 0) {
 		return c.fail("readout noise cannot be scoped")
