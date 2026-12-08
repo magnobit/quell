@@ -105,6 +105,51 @@ func TestUnitaryDeclarationExact(t *testing.T) {
 	}
 }
 
+// Two-qubit declarations use at most 3 CNOTs (KAK) and are exact.
+func TestUnitaryTwoQubitCNOTCount(t *testing.T) {
+	rng := rand.New(rand.NewSource(23))
+	for trial := 0; trial < 40; trial++ {
+		u := randomUnitary(rng, 4)
+		src := "UNITARY g a b = " + matrixLiteral(u) + "\ng 0 1"
+		if dev := equalUpToPhase(unitaryOf(t, 2, src), u); dev > 1e-9 {
+			t.Fatalf("trial %d: deviation %.3g", trial, dev)
+		}
+		c, err := parser.Parse(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cnots := 0
+		for _, in := range c.Instructions {
+			if in.Gate == "CNOT" {
+				cnots++
+			}
+		}
+		if cnots > 3 {
+			t.Fatalf("trial %d: %d CNOTs", trial, cnots)
+		}
+	}
+	// Known gates: CNOT, SWAP, iSWAP, sqrt(SWAP), a local product (0 CNOTs).
+	s := 1 / math.Sqrt2
+	for _, m := range [][][]complex128{
+		{{1, 0, 0, 0}, {0, 0, 0, 1}, {0, 0, 1, 0}, {0, 1, 0, 0}},
+		{{1, 0, 0, 0}, {0, 0, 1, 0}, {0, 1, 0, 0}, {0, 0, 0, 1}},
+		{{1, 0, 0, 0}, {0, 0, 1i, 0}, {0, 1i, 0, 0}, {0, 0, 0, 1}},
+		{{1, 0, 0, 0}, {0, (1 + 1i) / 2, (1 - 1i) / 2, 0}, {0, (1 - 1i) / 2, (1 + 1i) / 2, 0}, {0, 0, 0, 1}},
+		{{complex(s, 0), complex(s, 0), 0, 0}, {complex(s, 0), complex(-s, 0), 0, 0}, {0, 0, complex(s, 0), complex(s, 0)}, {0, 0, complex(s, 0), complex(-s, 0)}},
+	} {
+		src := "UNITARY g a b = " + matrixLiteral(m) + "\ng 0 1"
+		if dev := equalUpToPhase(unitaryOf(t, 2, src), m); dev > 1e-9 {
+			t.Fatalf("%v: deviation %.3g", m, dev)
+		}
+	}
+	c, _ := parser.Parse("UNITARY g a b = " + matrixLiteral([][]complex128{{complex(s, 0), complex(s, 0), 0, 0}, {complex(s, 0), complex(-s, 0), 0, 0}, {0, 0, complex(s, 0), complex(s, 0)}, {0, 0, complex(s, 0), complex(-s, 0)}}) + "\ng 0 1")
+	for _, in := range c.Instructions {
+		if in.Gate == "CNOT" {
+			t.Fatal("a local product (H on qubit 0) should need no CNOT")
+		}
+	}
+}
+
 func TestUnitaryDeclarationForms(t *testing.T) {
 	// Hadamard with an expression, applied to swapped operands; sqrt(iSWAP).
 	h := unitaryOf(t, 1, "UNITARY hh q = [[1/sqrt(2), 1/sqrt(2)], [1/sqrt(2), -1/sqrt(2)]]\nhh 0")

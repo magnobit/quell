@@ -474,6 +474,12 @@ func decomposeUnitary(u [][]complex128, params []string) []string {
 	if n == 1 {
 		return ctrlGate(mat2{u[0][0], u[0][1], u[1][0], u[1][1]}, nil, params[0])
 	}
+	if n == 2 {
+		if out, err := decomposeTwoQubit(u, params[0], params[1]); err == nil {
+			return out
+		}
+		// Fall back to Givens rotations (exact, more CNOTs).
+	}
 	gray := make([]int, d)
 	for k := range gray {
 		gray[k] = k ^ (k >> 1)
