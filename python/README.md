@@ -50,6 +50,26 @@ Quell source text works anywhere a `Circuit` does: `q.sample("H 0\nCNOT 0 1\nMEA
 
 `q.QuellClient(executable=None, timeout=30, expected_sha256=None)` gives the same methods (`sample`, `observe`, `gradient`, `minimize`, `state`, `translate`, plus `validate`, `compile`, `run`, `verify`) with an explicit executable or hash pin.
 
+## Machine learning (CPU)
+
+```python
+import numpy as np
+fm = "PARAM a\nPARAM b\nRY a 0\nRY b 1\nCNOT 0 1\nOBSERVABLE z = Z(1)\n"
+X = np.random.rand(200, 2)
+vals = q.observe_batch(fm, ["z"], X, names=["a", "b"], gradient=True)  # values + Jacobians, parallel
+K = q.kernel(fm, X, names=["a", "b"])        # fidelity kernel, for SVC(kernel="precomputed")
+```
+
+With `pip install magnobit-quell-sdk[torch]`, a circuit becomes a differentiable layer:
+
+```python
+from quell_sdk.torch import QuantumLayer
+layer = QuantumLayer(source, observables=["z0", "z1"], inputs=["x0", "x1"], weights=["w0", "w1"])
+model = torch.nn.Sequential(torch.nn.Linear(4, 2), layer, torch.nn.Linear(2, 1))
+```
+
+The forward pass is one batched call. Gradients are exact (parameter-shift where it applies) and flow to both the inputs and the layer's weights. These run noiselessly on the CPU; GPU back ends are not part of this release.
+
 ## Error correction
 
 ```python

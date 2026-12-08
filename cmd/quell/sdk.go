@@ -51,6 +51,10 @@ type sdkRequest struct {
 	QEC            *sdk.QECSpec    `json:"qec,omitempty"`
 	Name           string          `json:"name,omitempty"`
 	Args           map[string]any  `json:"args,omitempty"`
+	// observe_batch and kernel.
+	Batch    []map[string]float64 `json:"batch,omitempty"`
+	Points   []map[string]float64 `json:"points,omitempty"`
+	WithGrad bool                 `json:"with_gradient,omitempty"`
 }
 
 type sdkProblem struct {
@@ -117,7 +121,7 @@ func executeSDK(ctx context.Context, req sdkRequest) (any, *sdkProblem) {
 		if err != nil {
 			return problem("runtime_unavailable", err, nil)
 		}
-		return map[string]any{"language": compile.LanguageVersion, "ir": compile.IRVersion, "compiler": compile.CompilerVersion, "cli_version": version, "build": compile.BuildIdentity(), "identity": identity, "operations": []string{"validate", "compile", "convert", "run", "verify", "cpu-plan", "run-native", "sample", "observe", "gradient", "minimize", "state", "translate", "library", "evolve", "qec"}, "library": sdk.LibraryNames(), "targets": []string{"openqasm-3"}, "translate_targets": sdk.Targets(), "engines": sdkEngineNames(), "conversion_schema": assurance.InteropSchema}, nil
+		return map[string]any{"language": compile.LanguageVersion, "ir": compile.IRVersion, "compiler": compile.CompilerVersion, "cli_version": version, "build": compile.BuildIdentity(), "identity": identity, "operations": []string{"validate", "compile", "convert", "run", "verify", "cpu-plan", "run-native", "sample", "observe", "gradient", "minimize", "state", "translate", "library", "evolve", "qec", "observe_batch", "kernel"}, "library": sdk.LibraryNames(), "targets": []string{"openqasm-3"}, "translate_targets": sdk.Targets(), "engines": sdkEngineNames(), "conversion_schema": assurance.InteropSchema}, nil
 	case "validate":
 		c, err := parser.ParseContext(ctx, req.Source)
 		if err != nil {
@@ -196,7 +200,7 @@ func executeSDK(ctx context.Context, req sdkRequest) (any, *sdkProblem) {
 			data["execution_method"] = result.ExecutionMethod
 		}
 		return data, nil
-	case "sample", "observe", "gradient", "minimize", "state", "translate":
+	case "sample", "observe", "gradient", "minimize", "state", "translate", "observe_batch", "kernel":
 		return executeSDKv11(ctx, req, problem)
 	case "evolve":
 		if req.Evolve == nil {
@@ -312,6 +316,23 @@ func executeSDKv11(ctx context.Context, req sdkRequest, problem func(string, err
 			pairs[i] = [2]float64{real(a), imag(a)}
 		}
 		return map[string]any{"qubits": p.NumQubits(), "amplitudes": pairs}, nil
+	case "observe_batch":
+		res, err := p.ObserveBatch(ctx, req.Observables, req.Batch, sdk.BatchOptions{Gradient: req.WithGrad, Method: req.Method, Wrt: req.Wrt})
+		if err != nil {
+			return classify(err)
+		}
+		data := map[string]any{"observables": req.Observables, "values": res.Values}
+		if req.WithGrad {
+			data["gradients"] = res.Gradients
+			data["method"] = firstNonEmpty(req.Method, "auto")
+		}
+		return data, nil
+	case "kernel":
+		k, err := p.Kernel(ctx, req.Batch, req.Points)
+		if err != nil {
+			return classify(err)
+		}
+		return map[string]any{"kernel": k, "kind": "fidelity"}, nil
 	case "translate":
 		out, err := p.Compile(req.Target)
 		if err != nil {

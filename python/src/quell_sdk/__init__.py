@@ -376,6 +376,52 @@ class QuellClient:
                              cancel=cancel)
         return {k: float(v) for k, v in data["gradient"].items()}
 
+    @staticmethod
+    def _batch(rows: Any, names: list[str] | None, what: str) -> list[dict[str, float]]:
+        """Accept a list of {name: value} mappings, or rows of numbers with names."""
+        out = []
+        for i, row in enumerate(rows):
+            if isinstance(row, Mapping):
+                out.append(QuellClient._params(row))
+                continue
+            vals = [float(v) for v in row]
+            if names is None or len(vals) != len(names):
+                raise InvalidInput(f"{what} row {i} has {len(vals)} values; pass names= with one name per column")
+            out.append(QuellClient._params(dict(zip(names, vals))))
+        if not out:
+            raise InvalidInput(f"{what} must not be empty")
+        return out
+
+    def observe_batch(self, program: Program | Circuit | str, observables: list[str], batch: Any, *,
+                      names: list[str] | None = None, gradient: bool = False, method: str = "auto",
+                      wrt: list[str] | None = None, cancel: Event | None = None) -> dict[str, Any]:
+        """Exact noiseless expectation values for many parameter sets at once, run
+        in parallel on the CPU. batch is a list of {name: value} mappings, or rows
+        of numbers (e.g. a NumPy array) with names= naming the columns.
+
+        Returns {"values": [[...per observable] per row]} and, with gradient=True,
+        {"gradients": [[{param: d/dparam} per observable] per row]}."""
+        self._has("observe_batch")
+        if isinstance(observables, str):
+            observables = [observables]
+        fields: dict[str, Any] = dict(source=self._source(program), observables=list(observables),
+                                      batch=self._batch(batch, names, "batch"))
+        if gradient:
+            fields.update(with_gradient=True, method=method, wrt=list(wrt or []))
+        data = self._request("observe_batch", cancel=cancel, **fields)
+        return data
+
+    def kernel(self, program: Program | Circuit | str, x: Any, y: Any = None, *,
+               names: list[str] | None = None, cancel: Event | None = None) -> list[list[float]]:
+        """Fidelity quantum kernel K[i][j] = |<psi(x_i)|psi(y_j)>|^2, with the program
+        as the feature map (its parameters take each point's values). y=None gives
+        the symmetric Gram matrix of x, ready for sklearn's SVC(kernel="precomputed")."""
+        self._has("kernel")
+        fields: dict[str, Any] = dict(source=self._source(program), batch=self._batch(x, names, "x"))
+        if y is not None:
+            fields["points"] = self._batch(y, names, "y")
+        return self._request("kernel", cancel=cancel, **fields)["kernel"]
+
     def minimize(self, program: Program | Circuit | str, observable: str, *,
                  start: Mapping[str, float] | None = None, optimizer: str = "nelder-mead",
                  gradient: str = "auto", max_iterations: int = 400, max_evaluations: int = 0,
@@ -529,6 +575,14 @@ def observe(program: Program | Circuit | str, observable: str, **kwargs: Any) ->
 
 def gradient(program: Program | Circuit | str, observable: str, **kwargs: Any) -> dict[str, float]:
     return client().gradient(program, observable, **kwargs)
+
+
+def observe_batch(program: Program | Circuit | str, observables: list[str], batch: Any, **kwargs: Any) -> dict[str, Any]:
+    return client().observe_batch(program, observables, batch, **kwargs)
+
+
+def kernel(program: Program | Circuit | str, x: Any, y: Any = None, **kwargs: Any) -> list[list[float]]:
+    return client().kernel(program, x, y, **kwargs)
 
 
 def minimize(program: Program | Circuit | str, observable: str, **kwargs: Any) -> Minimum:

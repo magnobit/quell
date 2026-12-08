@@ -167,6 +167,24 @@ func (m *Model) ExpectationContext(ctx context.Context, name string, params map[
 	return simulate.ExpectationFromStateContext(ctx, sv, m.circ, name)
 }
 
+// ExpectationsContext evaluates several named observables on one state, so
+// the circuit runs once however many observables are asked for.
+func (m *Model) ExpectationsContext(ctx context.Context, names []string, params map[string]float64) ([]float64, error) {
+	sv, err := m.StateContext(ctx, params)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]float64, len(names))
+	for i, name := range names {
+		v, err := simulate.ExpectationFromStateContext(ctx, sv, m.circ, name)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = v
+	}
+	return out, nil
+}
+
 // gradientStep is the central-difference step. Statevector arithmetic is
 // double precision, so truncation error is O(h^2) ~ 1e-10.
 const gradientStep = 1e-5

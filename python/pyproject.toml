@@ -11,6 +11,7 @@ dependencies = []
 
 [project.optional-dependencies]
 qiskit = ["qiskit==2.5.2", "qiskit-qasm3-import==0.6.0"]
+torch = ["torch>=2.2"]
 
 [tool.setuptools.package-data]
 quell_sdk = ["py.typed", "bin/*"]
