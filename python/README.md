@@ -63,6 +63,16 @@ Families: `repetition` (n), `steane`, `surface` (odd distance),
 construction). Noise is code-capacity: independent `bit_flip` or
 `depolarizing` errors on data qubits, perfect syndrome measurement.
 
+Circuit-level memory experiments add syndrome-extraction rounds with noisy
+resets, CNOTs (two-qubit depolarizing), idling data and measurements:
+
+```python
+mem = q.qec("surface", 5, rounds=5, p=0.002, shots=10000, circuit=True)
+mem["memory"]["per_round"]   # logical error per round, decoded on the DEM
+mem["circuit"]["source"]     # the syndrome circuit as Quell
+mem["circuit"]["dem"]        # detector error model, "error(p) D0 D3 L0" lines
+```
+
 ## Build wheels
 
 ```bash

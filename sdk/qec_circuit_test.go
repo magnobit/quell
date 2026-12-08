@@ -1,0 +1,148 @@
+// Copyright 2026 Magnobit, Inc. All rights reserved.
+
+package sdk_test
+
+import (
+	"fmt"
+	"math"
+	"math/rand"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/magnobit/quell/internal/engine"
+	"github.com/magnobit/quell/internal/parser"
+	"github.com/magnobit/quell/sdk"
+)
+
+// Without noise every detector is deterministic: the exported Quell source
+// parses, and replaying it on a CHP stabilizer tableau gives detectors and
+// observables that are always 0 (X-check outcomes themselves are random).
+func TestMemoryCircuitDetectorsDeterministic(t *testing.T) {
+	for _, tc := range []struct {
+		family         string
+		size, rounds   int
+		randomOutcomes bool
+	}{{"repetition", 3, 3, false}, {"steane", 0, 3, true}, {"surface", 3, 3, true}, {"surface", 5, 2, true}, {"hgp-repetition", 3, 2, true}} {
+		code, err := sdk.QECCode(tc.family, tc.size)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e, err := sdk.NewMemoryExperiment(code, tc.rounds, 0.001)
+		if err != nil {
+			t.Fatal(err)
+		}
+		src := e.Source()
+		if _, err := parser.Parse(src); err != nil {
+			t.Fatalf("%s: exported source does not parse: %v", code.Name, err)
+		}
+		rng := rand.New(rand.NewSource(5))
+		seen := map[string]bool{}
+		for shot := 0; shot < 30; shot++ {
+			tab := engine.NewTableau(e.NumQubits)
+			meas := make([]int, e.NumMeas)
+			for _, line := range strings.Split(src, "\n") {
+				f := strings.Fields(line)
+				if len(f) == 0 || strings.HasPrefix(f[0], "//") || f[0] == "BARRIER" {
+					continue
+				}
+				q, _ := strconv.Atoi(f[1])
+				switch f[0] {
+				case "RESET":
+					if tab.MeasureZ(q, rng) == 1 {
+						tab.X(q)
+					}
+				case "H":
+					tab.H(q)
+				case "CNOT":
+					b, _ := strconv.Atoi(f[2])
+					tab.CNOT(q, b)
+				case "MEASURE":
+					m, _ := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(f[3], "c["), "]"))
+					meas[m] = tab.MeasureZ(q, rng)
+				default:
+					t.Fatalf("unexpected line %q", line)
+				}
+			}
+			seen[fmt.Sprint(meas)] = true
+			for d, ms := range e.Detectors {
+				par := 0
+				for _, m := range ms {
+					par ^= meas[m]
+				}
+				if par != 0 {
+					t.Fatalf("%s: detector %d fired without noise", code.Name, d)
+				}
+			}
+			for k, ms := range e.Observables {
+				par := 0
+				for _, m := range ms {
+					par ^= meas[m]
+				}
+				if par != 0 {
+					t.Fatalf("%s: observable %d is 1 without noise", code.Name, k)
+				}
+			}
+		}
+		if tc.randomOutcomes && len(seen) < 2 {
+			t.Fatalf("%s: X-check outcomes should be random", code.Name)
+		}
+	}
+}
+
+// The frame sampler's detector statistics match the DEM's first-order
+// prediction, and every DEM mechanism has at least one detector (distance
+// >= 2 at circuit level).
+func TestMemoryDEMAgreesWithSampler(t *testing.T) {
+	code, _ := sdk.SurfaceCode(3)
+	e, err := sdk.NewMemoryExperiment(code, 3, 0.002)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dem := e.DetectorErrorModel()
+	pred := make([]float64, len(e.Detectors))
+	for _, m := range dem {
+		if len(m.Detectors) == 0 {
+			t.Fatalf("undetectable logical mechanism %+v", m)
+		}
+		for _, d := range m.Detectors {
+			pred[d] = pred[d]*(1-m.P) + m.P*(1-pred[d])
+		}
+	}
+	const shots = 40000
+	dets, _, err := e.Sample(ctx, shots, 9)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for d := range e.Detectors {
+		n := 0
+		for s := range dets {
+			n += int(dets[s][d])
+		}
+		got := float64(n) / shots
+		if math.Abs(got-pred[d]) > 5*math.Sqrt(pred[d]/shots)+2e-3 {
+			t.Fatalf("detector %d: sampled %.4f, DEM %.4f", d, got, pred[d])
+		}
+	}
+	if txt := sdk.DEMText(dem[:1]); len(txt) < 10 || txt[:6] != "error(" {
+		t.Fatalf("DEM text %q", txt)
+	}
+}
+
+func TestMemoryBelowThreshold(t *testing.T) {
+	d3, _ := sdk.SurfaceCode(3)
+	d5, _ := sdk.SurfaceCode(5)
+	r3, err := sdk.MemoryLogicalErrorRate(ctx, d3, 3, 0.002, 10000, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r5, err := sdk.MemoryLogicalErrorRate(ctx, d5, 5, 0.002, 10000, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("p=0.002 circuit-level: d=3 (3 rounds) %.5f/round [%s mechanisms]; d=5 (5 rounds) %.5f/round [%s mechanisms]",
+		r3.PerRound, strconv.Itoa(r3.Mechanisms), r5.PerRound, strconv.Itoa(r5.Mechanisms))
+	if r5.High >= r3.Low && r5.PerRound >= r3.PerRound {
+		t.Fatalf("d=5 not better than d=3: %+v %+v", r3, r5)
+	}
+}

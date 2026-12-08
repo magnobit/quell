@@ -440,13 +440,23 @@ class QuellClient:
         return self._request("evolve", evolve=spec)
 
     def qec(self, family: str, size: int = 0, *, p: float = 0.0, noise: str = "bit_flip",
-            shots: int = 10000, osd: bool = True, seed: int = 1) -> dict[str, Any]:
+            shots: int = 10000, osd: bool = True, seed: int = 1, rounds: int = 0,
+            circuit: bool = False) -> dict[str, Any]:
         """A CSS code (repetition, steane, surface, hgp-repetition) with its
-        check matrices and logicals; with p > 0 also a code-capacity logical
-        error rate under bit_flip or depolarizing noise, decoded by belief
-        propagation with OSD-CS (osd=False for plain BP)."""
+        check matrices and logicals.
+
+        With p > 0 and rounds == 0: a code-capacity logical error rate under
+        bit_flip or depolarizing noise, decoded by belief propagation with
+        OSD-CS (osd=False for plain BP). With rounds > 0: a circuit-level Z
+        memory experiment (p is the circuit noise) decoded on its detector
+        error model; circuit=True also returns the Quell syndrome circuit,
+        detectors, observables and the DEM."""
         self._has("qec")
         spec: dict[str, Any] = {"family": family, "size": int(size)}
+        if rounds:
+            spec["rounds"] = int(rounds)
+        if circuit:
+            spec["circuit"] = True
         if p:
             spec.update(p=float(p), noise=noise, shots=int(shots), seed=str(int(seed)))
             if not osd:

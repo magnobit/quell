@@ -183,6 +183,10 @@ class Runtime(unittest.TestCase):
         self.assertLess(d5["ci95"][1], d3["ci95"][0])
         with self.assertRaises(q.InvalidInput):
             self.client.qec("toric", 3)
+        mem = self.client.qec("surface", 3, rounds=2, p=0.003, shots=2000, circuit=True)
+        self.assertIn("MEASURE", mem["circuit"]["source"])
+        self.assertTrue(mem["circuit"]["dem"].startswith("error("))
+        self.assertLess(mem["memory"]["logical_error_rate"], 0.05)
 
     def test_module_helpers(self):
         res = q.sample(Circuit(1).x(0).measure_all(), shots=10, seed=1)

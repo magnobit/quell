@@ -346,9 +346,20 @@ type BPDecoder struct {
 	Priors   []float64 // per-bit error probability
 	MaxIters int       // default 50
 	OSD      bool
-	OSDOrder int     // combination-sweep depth (default 7)
-	rows     [][]int // bits in each check
-	cols     [][]int // checks on each bit
+	OSDOrder int // combination-sweep depth (default 7)
+	// SumProduct selects the exact tanh rule; the default is normalised
+	// min-sum with scale MinSumScale (default 0.625), which is much faster.
+	SumProduct  bool
+	MinSumScale float64
+	// OSDRefine also runs OSD after BP converges and keeps the cheaper
+	// correction (BP can settle on a valid but heavy one on short cycles).
+	// Default: on when H has at most 256 columns.
+	OSDRefine bool
+	rows      [][]int // bits in each check
+	cols      [][]int // checks on each bit
+	edgeBit   []int   // edge -> bit; edges grouped by check (rowStart)
+	rowStart  []int
+	bitEdges  [][]int // bit -> its edges
 }
 
 // NewBPDecoder prepares a decoder; prior is used for every bit when priors is nil.
@@ -359,7 +370,7 @@ func NewBPDecoder(h BitMatrix, prior float64, osd bool) (*BPDecoder, error) {
 	if prior <= 0 || prior >= 0.5 {
 		return nil, fmt.Errorf("sdk: prior must be in (0, 0.5)")
 	}
-	d := &BPDecoder{H: h, MaxIters: 50, OSD: osd, OSDOrder: 7, rows: make([][]int, len(h)), cols: make([][]int, h.cols())}
+	d := &BPDecoder{H: h, MaxIters: 50, OSD: osd, OSDOrder: 7, MinSumScale: 0.625, OSDRefine: h.cols() <= 256, rows: make([][]int, len(h)), cols: make([][]int, h.cols())}
 	d.Priors = make([]float64, h.cols())
 	for j := range d.Priors {
 		d.Priors[j] = prior
@@ -375,6 +386,15 @@ func NewBPDecoder(h BitMatrix, prior float64, osd bool) (*BPDecoder, error) {
 			}
 		}
 	}
+	d.bitEdges = make([][]int, h.cols())
+	for _, r := range d.rows {
+		d.rowStart = append(d.rowStart, len(d.edgeBit))
+		for _, j := range r {
+			d.bitEdges[j] = append(d.bitEdges[j], len(d.edgeBit))
+			d.edgeBit = append(d.edgeBit, j)
+		}
+	}
+	d.rowStart = append(d.rowStart, len(d.edgeBit))
 	return d, nil
 }
 
@@ -397,68 +417,92 @@ func (d *BPDecoder) Decode(s []byte) (DecodeResult, error) {
 	for j, p := range d.Priors {
 		prior[j] = math.Log((1 - p) / p)
 	}
-	// msg[i][k]: check i -> bit rows[i][k]; q[i][k]: bit -> check.
-	msg := make([][]float64, len(d.H))
-	q := make([][]float64, len(d.H))
-	for i, r := range d.rows {
-		msg[i] = make([]float64, len(r))
-		q[i] = make([]float64, len(r))
-		for k, j := range r {
-			q[i][k] = prior[j]
-		}
+	ne := len(d.edgeBit)
+	msg := make([]float64, ne) // check -> bit
+	q := make([]float64, ne)   // bit -> check
+	for k, j := range d.edgeBit {
+		q[k] = prior[j]
 	}
-	pos := make([]map[int]int, n) // bit j: check i -> index k in rows[i]
-	for i, r := range d.rows {
-		for k, j := range r {
-			if pos[j] == nil {
-				pos[j] = map[int]int{}
-			}
-			pos[j][i] = k
-		}
-	}
+	t := make([]float64, 0, 64)
 	post := make([]float64, n)
 	e := make([]byte, n)
 	res := DecodeResult{}
 	for it := 1; it <= d.MaxIters; it++ {
 		res.Iterations = it
-		for i, r := range d.rows { // check update (tanh rule)
-			for k := range r {
-				prod := 1.0
-				for k2 := range r {
-					if k2 != k {
-						prod *= math.Tanh(q[i][k2] / 2)
+		for i := range d.rows {
+			lo, hi := d.rowStart[i], d.rowStart[i+1]
+			if !d.SumProduct { // normalised min-sum
+				sign, min1, min2, at := 1.0, math.Inf(1), math.Inf(1), -1
+				for k := lo; k < hi; k++ {
+					v := q[k]
+					if v < 0 {
+						sign, v = -sign, -v
+					}
+					if v < min1 {
+						min1, min2, at = v, min1, k
+					} else if v < min2 {
+						min2 = v
 					}
 				}
-				prod = math.Max(-0.999999999999, math.Min(0.999999999999, prod))
+				if s[i] == 1 {
+					sign = -sign
+				}
+				for k := lo; k < hi; k++ {
+					m := min1
+					if k == at {
+						m = min2
+					}
+					sg := sign
+					if q[k] < 0 {
+						sg = -sg
+					}
+					msg[k] = d.MinSumScale * sg * m
+				}
+				continue
+			}
+			// sum-product: tanh rule with prefix/suffix products
+			t = t[:0]
+			for k := lo; k < hi; k++ {
+				t = append(t, math.Tanh(q[k]/2))
+			}
+			deg := hi - lo
+			prefix := 1.0
+			suffix := make([]float64, deg+1)
+			suffix[deg] = 1
+			for k := deg - 1; k >= 0; k-- {
+				suffix[k] = suffix[k+1] * t[k]
+			}
+			for k := 0; k < deg; k++ {
+				prod := math.Max(-0.999999999999, math.Min(0.999999999999, prefix*suffix[k+1]))
 				v := 2 * math.Atanh(prod)
 				if s[i] == 1 {
 					v = -v
 				}
-				msg[i][k] = v
+				msg[lo+k] = v
+				prefix *= t[k]
 			}
 		}
 		for j := 0; j < n; j++ { // bit update and hard decision
 			post[j] = prior[j]
-			for _, i := range d.cols[j] {
-				post[j] += msg[i][pos[j][i]]
+			for _, k := range d.bitEdges[j] {
+				post[j] += msg[k]
 			}
 			if post[j] < 0 {
 				e[j] = 1
 			} else {
 				e[j] = 0
 			}
-			for _, i := range d.cols[j] {
-				k := pos[j][i]
-				q[i][k] = post[j] - msg[i][k]
+			for _, k := range d.bitEdges[j] {
+				q[k] = post[j] - msg[k]
 			}
 		}
-		if equalBits(d.H.MulVec(e), s) {
+		if d.syndromeMatches(e, s) {
 			res.Converged = true
 			break
 		}
 	}
 	res.Correction = append([]byte(nil), e...)
-	if !d.OSD {
+	if !d.OSD || res.Converged && !d.OSDRefine {
 		return res, nil
 	}
 	// BP can converge to a valid but heavy correction (flooding on short
@@ -480,6 +524,19 @@ func (d *BPDecoder) Decode(s []byte) (DecodeResult, error) {
 	return res, nil
 }
 
+func (d *BPDecoder) syndromeMatches(e, s []byte) bool {
+	for i, r := range d.rows {
+		var b byte
+		for _, j := range r {
+			b ^= e[j]
+		}
+		if b != s[i] {
+			return false
+		}
+	}
+	return true
+}
+
 func bitCost(e []byte, w []float64) float64 {
 	c := 0.0
 	for j, b := range e {
@@ -492,10 +549,10 @@ func bitCost(e []byte, w []float64) float64 {
 
 // osdCS solves H e = s by ordered-statistics decoding with a combination
 // sweep (OSD-CS): columns are ordered most-likely-error first (lowest
-// posterior LLR), an information set is found by Gaussian elimination, and
-// besides the order-0 solution every single non-pivot bit and every pair
-// among the first `order` non-pivot bits is tried; the solution with the
-// smallest prior-weighted cost wins.
+// posterior LLR), an information set is found by Gaussian elimination
+// (bit-packed rows), and besides the order-0 solution every single
+// non-pivot bit and every pair among the first `order` non-pivot bits is
+// tried; the solution with the smallest prior-weighted cost wins.
 func osdCS(h BitMatrix, s []byte, post, weight []float64, order int) ([]byte, bool) {
 	n := h.cols()
 	cols := make([]int, n)
@@ -504,21 +561,27 @@ func osdCS(h BitMatrix, s []byte, post, weight []float64, order int) ([]byte, bo
 	}
 	sort.SliceStable(cols, func(a, b int) bool { return post[cols[a]] < post[cols[b]] })
 	m := len(h)
-	a := make(BitMatrix, m) // columns permuted, augmented with s
+	words := (n + 1 + 63) / 64 // permuted columns plus the syndrome at bit n
+	a := make([][]uint64, m)
 	for i := range a {
-		a[i] = make([]byte, n+1)
+		a[i] = make([]uint64, words)
 		for c, j := range cols {
-			a[i][c] = h[i][j]
+			if h[i][j] == 1 {
+				a[i][c>>6] |= 1 << uint(c&63)
+			}
 		}
-		a[i][n] = s[i]
+		if s[i] == 1 {
+			a[i][n>>6] |= 1 << uint(n&63)
+		}
 	}
+	get := func(r []uint64, c int) byte { return byte(r[c>>6] >> uint(c&63) & 1) }
 	var pivots []int
 	isPivot := make([]bool, n)
 	rank := 0
 	for col := 0; col < n && rank < m; col++ {
 		p := -1
 		for r := rank; r < m; r++ {
-			if a[r][col] == 1 {
+			if get(a[r], col) == 1 {
 				p = r
 				break
 			}
@@ -527,10 +590,12 @@ func osdCS(h BitMatrix, s []byte, post, weight []float64, order int) ([]byte, bo
 			continue
 		}
 		a[rank], a[p] = a[p], a[rank]
+		pr := a[rank]
 		for r := range a {
-			if r != rank && a[r][col] == 1 {
-				for j := range a[r] {
-					a[r][j] ^= a[rank][j]
+			if r != rank && get(a[r], col) == 1 {
+				row := a[r]
+				for w := col >> 6; w < words; w++ {
+					row[w] ^= pr[w]
 				}
 			}
 		}
@@ -539,7 +604,7 @@ func osdCS(h BitMatrix, s []byte, post, weight []float64, order int) ([]byte, bo
 		rank++
 	}
 	for r := rank; r < m; r++ {
-		if a[r][n] == 1 {
+		if get(a[r], n) == 1 {
 			return nil, false
 		}
 	}
@@ -559,9 +624,9 @@ func osdCS(h BitMatrix, s []byte, post, weight []float64, order int) ([]byte, bo
 			cost += weight[cols[c]]
 		}
 		for i, pc := range pivots {
-			b := a[i][n]
+			b := get(a[i], n)
 			for _, c := range set {
-				b ^= a[i][c]
+				b ^= get(a[i], c)
 			}
 			if b == 1 {
 				e[cols[pc]] = 1
@@ -737,6 +802,12 @@ type QECSpec struct {
 	Shots  int     `json:"shots,omitempty"` // default 10000, at most 1000000
 	NoOSD  bool    `json:"no_osd,omitempty"`
 	Seed   string  `json:"seed,omitempty"` // decimal int64, as a string
+	// Rounds > 0 switches to a circuit-level Z memory experiment: P is
+	// then the circuit noise strength (see NewMemoryExperiment).
+	Rounds int `json:"rounds,omitempty"`
+	// Circuit also returns the experiment's Quell source, detectors,
+	// observables and detector error model (with Rounds > 0).
+	Circuit bool `json:"circuit,omitempty"`
 }
 
 // QECFromSpec builds the code and, when P > 0, estimates its logical error rate.
@@ -746,6 +817,9 @@ func QECFromSpec(ctx context.Context, spec QECSpec) (map[string]any, error) {
 		return nil, err
 	}
 	out := map[string]any{"name": code.Name, "n": code.N, "k": code.K, "hx": code.HX, "hz": code.HZ, "lx": code.LX, "lz": code.LZ}
+	if spec.Rounds > 0 {
+		return memoryFromSpec(ctx, code, spec, out)
+	}
 	if spec.P == 0 {
 		return out, nil
 	}
