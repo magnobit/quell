@@ -93,7 +93,17 @@ class Quell {
    *          collapse: [[{ re: 0.5, ops: "X0" }, { re: 0, im: 0.5, ops: "Y0" }]],
    *          observables: { z: [{ re: 1, ops: "Z0" }] } })
    */
-  evolve(spec) { return this.#call("evolve", undefined, { evolve: spec }); }
+  evolve(spec) {
+    const terms = (h) => (h instanceof PauliSum ? h.toTerms() : h);
+    const s = { ...spec, hamiltonian: terms(spec.hamiltonian) };
+    if (spec.collapse) s.collapse = spec.collapse.map(terms);
+    if (spec.observables) s.observables = Object.fromEntries(Object.entries(spec.observables).map(([k, v]) => [k, terms(v)]));
+    if (s.qubits === undefined && spec.hamiltonian instanceof PauliSum) {
+      const all = [spec.hamiltonian, ...(spec.collapse || []), ...Object.values(spec.observables || {})].filter((o) => o instanceof PauliSum);
+      s.qubits = Math.max(0, ...all.flatMap((o) => [...o.qubits])) + 1;
+    }
+    return this.#call("evolve", undefined, { evolve: s });
+  }
   /** QEC: qec({ family: "surface", size: 3, p: 0.03, shots: 10000 }) returns
    * the code's checks and logicals and, with p, a BP+OSD logical error rate. */
   qec(spec) { return this.#call("qec", undefined, { qec: { ...spec, seed: spec.seed === undefined ? undefined : String(spec.seed) } }); }
@@ -177,6 +187,7 @@ export class Circuit {
   measure(...q) { this.#body.push(q.length ? ["MEASURE", ...q.map((i) => this.#q(i))].join(" ") : "MEASURE"); return this; }
   measureAll() { this.#body.push("MEASURE"); return this; }
   observable(name, expr) {
+    if (expr instanceof PauliSum) expr = expr.toQuell();
     if (!IDENT.test(name)) throw new QuellError(`observable name ${name} is not an identifier`);
     this.#obs.push(`observable ${name} = ${expr}`); return this;
   }
@@ -219,3 +230,81 @@ export class Circuit {
   }
   toString() { return this.source; }
 }
+
+// ---- Pauli-sum algebra (mirrors quell_sdk.pauli) ----
+const PRODUCT = { XY: [[0, 1], "Z"], YX: [[0, -1], "Z"], YZ: [[0, 1], "X"], ZY: [[0, -1], "X"], ZX: [[0, 1], "Y"], XZ: [[0, -1], "Y"] };
+const cmul = (a, b) => [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]];
+const keyOf = (ops) => [...ops.entries()].sort((a, b) => a[0] - b[0]).map(([q, p]) => p + q).join(" ");
+const parseKey = (k) => new Map(k ? k.split(" ").map((t) => [Number(t.slice(1)), t[0]]) : []);
+const lift = (x) => {
+  if (x instanceof PauliSum) return x;
+  if (typeof x === "number" && Number.isFinite(x)) return new PauliSum(new Map([["", [x, 0]]]));
+  if (Array.isArray(x) && x.length === 2) return new PauliSum(new Map([["", [x[0], x[1]]]]));
+  throw new QuellError("PauliSum combines with PauliSums, numbers or [re, im] pairs");
+};
+
+/** A linear combination of Pauli strings: Z(0).mul(Z(1)).scale(-1).add(X(0).scale(0.5)).
+ * Coefficients are complex [re, im]; products follow X*Y = iZ. */
+export class PauliSum {
+  constructor(terms = new Map()) {
+    this.terms = new Map();
+    for (const [k, v] of terms) if (Math.hypot(v[0], v[1]) > 1e-14) this.terms.set(k, [v[0], v[1]]);
+  }
+  add(o) {
+    const out = new Map(this.terms);
+    for (const [k, v] of lift(o).terms) { const a = out.get(k) || [0, 0]; out.set(k, [a[0] + v[0], a[1] + v[1]]); }
+    return new PauliSum(out);
+  }
+  neg() { return new PauliSum(new Map([...this.terms].map(([k, v]) => [k, [-v[0], -v[1]]]))); }
+  sub(o) { return this.add(lift(o).neg()); }
+  scale(c) { return this.mul(c); }
+  mul(o) {
+    const out = new Map();
+    for (const [ka, va] of this.terms) {
+      for (const [kb, vb] of lift(o).terms) {
+        const ops = parseKey(ka);
+        let phase = [1, 0];
+        for (const [q, p] of parseKey(kb)) {
+          const cur = ops.get(q);
+          if (cur === undefined) ops.set(q, p);
+          else if (cur === p) ops.delete(q);
+          else { const [ph, r] = PRODUCT[cur + p]; phase = cmul(phase, ph); ops.set(q, r); }
+        }
+        const k = keyOf(ops), c = cmul(cmul(va, vb), phase), a = out.get(k) || [0, 0];
+        out.set(k, [a[0] + c[0], a[1] + c[1]]);
+      }
+    }
+    return new PauliSum(out);
+  }
+  equals(o) {
+    o = lift(o);
+    const keys = new Set([...this.terms.keys(), ...o.terms.keys()]);
+    return [...keys].every((k) => { const a = this.terms.get(k) || [0, 0], b = o.terms.get(k) || [0, 0]; return Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-12; });
+  }
+  get qubits() { return new Set([...this.terms.keys()].flatMap((k) => [...parseKey(k).keys()])); }
+  isHermitian() { return [...this.terms.values()].every((v) => Math.abs(v[1]) < 1e-12); }
+  /** Observable expression in Quell syntax (real coefficients only). */
+  toQuell() {
+    if (!this.isHermitian()) throw new QuellError("an observable must be Hermitian (real coefficients)");
+    if (!this.terms.size) return "0 * I(0)";
+    const keys = [...this.terms.keys()].sort((a, b) => (a.split(" ").length - b.split(" ").length) || (a < b ? -1 : a > b ? 1 : 0));
+    return keys.map((k, i) => {
+      const c = this.terms.get(k)[0];
+      const ops = k ? [...parseKey(k)].map(([q, p]) => `${p}(${q})`).join(" * ") : "I(0)";
+      const sign = i === 0 ? (c < 0 ? "-" : "") : (c < 0 ? " - " : " + ");
+      return `${sign}${Math.abs(c)} * ${ops}`;
+    }).join("");
+  }
+  /** Transport form used by evolve: [{ re, im, ops: "X0 Z1" }, ...]. */
+  toTerms() { return [...this.terms].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([k, v]) => ({ re: v[0], im: v[1], ops: k })); }
+  toString() { return this.isHermitian() ? this.toQuell() : JSON.stringify(this.toTerms()); }
+}
+const single = (p) => (q) => { if (!Number.isInteger(q) || q < 0) throw new QuellError(`qubit ${q} is not a non-negative integer`); return new PauliSum(new Map([[p + q, [1, 0]]])); };
+export const X = single("X"), Y = single("Y"), Z = single("Z");
+export const I = () => new PauliSum(new Map([["", [1, 0]]]));
+/** sigma- = |0><1| */
+export const lowering = (q) => X(q).scale(0.5).add(Y(q).scale([0, 0.5]));
+/** sigma+ = |1><0| */
+export const raising = (q) => X(q).scale(0.5).sub(Y(q).scale([0, 0.5]));
+/** |1><1| */
+export const number = (q) => I().scale(0.5).sub(Z(q).scale(0.5));

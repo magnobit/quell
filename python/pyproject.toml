@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "magnobit-quell-sdk"
-version = "0.1.0a1"
+version = "0.2.0"
 description = "Python SDK for the Quell quantum language: build circuits, sample on local engines, observe, optimise and translate"
 requires-python = ">=3.12"
 dependencies = []

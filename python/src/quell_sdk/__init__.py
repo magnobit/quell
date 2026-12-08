@@ -14,7 +14,13 @@ from threading import Event
 import time
 from typing import Any, Mapping, NotRequired, TypedDict, cast
 
+from importlib.metadata import PackageNotFoundError as _NoDist, version as _dist_version
 from .circuit import Circuit, QuellBuildError
+
+try:
+    __version__ = _dist_version("magnobit-quell-sdk")
+except _NoDist:  # running from a source checkout
+    __version__ = "0.2.0"
 from .pauli import I, PauliSum, X, Y, Z, lowering, number, raising
 
 SCHEMA = "quell-sdk-v1"

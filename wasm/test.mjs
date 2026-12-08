@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url";
 import { join, resolve } from "node:path";
 
 const dist = resolve(process.argv[2] ?? join(import.meta.dirname, "dist"));
-const { loadQuell, Circuit, QuellError } = await import(pathToFileURL(join(dist, "quell.mjs")).href);
+const { loadQuell, Circuit, QuellError, PauliSum, X, Y, Z, I, lowering, raising, number } = await import(pathToFileURL(join(dist, "quell.mjs")).href);
 const quell = await loadQuell();
 
 const info = quell.info();
@@ -63,6 +63,17 @@ const qc = quell.qec({ family: "steane", p: 0.01, shots: 2000, seed: 3 });
 assert.ok(qc.n === 7 && qc.k === 1 && qc.hx.length === 3 && qc.code_capacity.logical_error_rate < 0.01, "qec steane");
 const mem = quell.qec({ family: "repetition", size: 3, rounds: 3, p: 0.01, shots: 2000, circuit: true });
 assert.ok(mem.memory.logical_error_rate < 0.05 && mem.circuit.detectors.length === 2 * 3 + 2, "qec memory");
+// Pauli algebra
+assert.ok(Y(1) instanceof PauliSum);
+assert.ok(X(0).mul(Y(0)).equals(Z(0).scale([0, 1])), "X*Y = iZ");
+assert.ok(lowering(0).mul(raising(0)).equals(I().sub(number(0))), "sigma- sigma+ = 1 - n");
+const hzz = Z(0).mul(Z(1)).scale(-1).add(X(0).add(X(1)).scale(0.5));
+assert.strictEqual(hzz.toQuell(), "0.5 * X(0) + 0.5 * X(1) - 1 * Z(0) * Z(1)");
+const bellObs = new Circuit(2).h(0).cx(0, 1).observable("zz", Z(0).mul(Z(1))).measureAll();
+assert.ok(Math.abs(quell.observe(bellObs, "zz") - 1) < 1e-12, "PauliSum observable");
+const rabi = quell.evolve({ hamiltonian: X(0).scale(1.15), times: [0.6], observables: { z: Z(0) } });
+assert.ok(Math.abs(rabi.Expectations.z[0] - Math.cos(2.3 * 0.6)) < 1e-7, "evolve with PauliSum");
+assert.throws(() => X(0).scale([0, 1]).toQuell(), QuellError);
 assert.throws(() => quell.sample("NOT QUELL\n"), QuellError);
 assert.throws(() => new Circuit(2).h(3), QuellError);
 console.log("wasm acceptance: all checks passed");
