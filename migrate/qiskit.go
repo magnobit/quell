@@ -55,7 +55,9 @@ var qiskitRules = []gateRule{
 	{regexp.MustCompile(`qc\.reset\((\d+)\)`), "RESET $1"},
 	{regexp.MustCompile(`qc\.id\((\d+)\)`), "BARRIER $1"},
 	{regexp.MustCompile(`qc\.measure_all\(\)`), "MEASURE"},
-	{regexp.MustCompile(`qc\.measure\((\d+),\s*\d+\)`), "MEASURE $1"},
+	{regexp.MustCompile(`qc\.measure\(\s*range\([^)]*\)\s*,\s*range\([^)]*\)\s*\)`), "MEASURE"},
+	{regexp.MustCompile(`qc\.measure\(\s*qc\.qubits\s*,\s*qc\.clbits\s*\)`), "MEASURE"},
+	{regexp.MustCompile(`qc\.measure\((\d+),\s*(\d+)\)`), "MEASURE $1 -> c[$2]"},
 	{regexp.MustCompile(`qc\.measure\(\[.*?\].*?\)`), "MEASURE"},
 	// Amazon Braket Circuit() style (also used when language=braket)
 	{regexp.MustCompile(`(?i)circuit\.h\((\d+)\)`), "H $1"},
@@ -198,7 +200,7 @@ func convertToQuell(code string) (string, []string) {
 	mapGateLine := func(line string) string {
 		for _, rule := range qiskitRules {
 			if rule.pat.MatchString(line) {
-				return strings.TrimSpace(rule.pat.ReplaceAllString(line, rule.quell))
+				return tidyMeasure(strings.TrimSpace(rule.pat.ReplaceAllString(line, rule.quell)))
 			}
 		}
 		return ""
@@ -355,6 +357,11 @@ func convertToQuell(code string) (string, []string) {
 			continue
 		}
 
+		if ms, ok := qiskitMeasureLists(line); ok {
+			out = append(out, ms...)
+			continue
+		}
+
 		converted := mapGateLine(line)
 		if converted == "" {
 			for _, rule := range cirqRules {
@@ -381,4 +388,44 @@ func convertToQuell(code string) (string, []string) {
 	}
 
 	return strings.Join(out, "\n"), warnings
+}
+
+var (
+	qiskitMeasureListRe = regexp.MustCompile(`^qc\.measure\(\s*\[([\d,\s]*)\]\s*,\s*\[([\d,\s]*)\]\s*\)$`)
+	sameMeasureRe       = regexp.MustCompile(`^MEASURE (\d+) -> c\[(\d+)\]$`)
+)
+
+// qiskitMeasureLists maps qc.measure([q...], [c...]) pairwise, so a partial
+// measurement does not become a measurement of every qubit.
+func qiskitMeasureLists(line string) ([]string, bool) {
+	m := qiskitMeasureListRe.FindStringSubmatch(strings.TrimSpace(line))
+	if m == nil {
+		return nil, false
+	}
+	split := func(s string) []string {
+		var out []string
+		for _, f := range strings.Split(s, ",") {
+			if f = strings.TrimSpace(f); f != "" {
+				out = append(out, f)
+			}
+		}
+		return out
+	}
+	qs, cs := split(m[1]), split(m[2])
+	if len(qs) == 0 || len(qs) != len(cs) {
+		return nil, false
+	}
+	out := make([]string, len(qs))
+	for i := range qs {
+		out[i] = tidyMeasure("MEASURE " + qs[i] + " -> c[" + cs[i] + "]")
+	}
+	return out, true
+}
+
+// tidyMeasure writes MEASURE q -> c[q] as plain MEASURE q.
+func tidyMeasure(s string) string {
+	if m := sameMeasureRe.FindStringSubmatch(s); m != nil && m[1] == m[2] {
+		return "MEASURE " + m[1]
+	}
+	return s
 }

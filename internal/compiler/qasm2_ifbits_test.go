@@ -43,3 +43,22 @@ func TestOpenQASM2WithoutIFKeepsOneRegister(t *testing.T) {
 		t.Fatalf("got:\n%s", code)
 	}
 }
+
+// qelib1.inc has neither swap nor sx; a guarded multi-statement body gets
+// the condition on every statement.
+func TestOpenQASM2SwapAndSXUseQelib1Gates(t *testing.T) {
+	circ, err := parser.Parse("H 0\nMEASURE 0\nIF c[0]==1 { SWAP 1 2 }\nSX 0\nMEASURE\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, _, err := compiler.Compile(circ, compiler.TargetOpenQASM2, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(code, "swap ") || strings.Contains(code, "\nsx ") {
+		t.Fatalf("non-qelib1 gate in:\n%s", code)
+	}
+	if strings.Count(code, "if(c0==1) cx") != 3 {
+		t.Fatalf("each CNOT of the swap must be guarded:\n%s", code)
+	}
+}

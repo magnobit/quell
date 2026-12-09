@@ -51,7 +51,7 @@ func TestCompileBellQiskit(t *testing.T) {
 		"qc = QuantumCircuit(2, 2)\n" +
 		"qc.h(0)\n" +
 		"qc.cx(0, 1)\n" +
-		"qc.measure_all()\n"
+		"qc.measure(range(qc.num_qubits), range(qc.num_qubits))\n"
 
 	got := compileBell(t, compiler.TargetQiskit)
 	if got != want {

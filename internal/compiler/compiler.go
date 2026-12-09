@@ -474,7 +474,7 @@ func opToOpenQASM2Mode(op ir.Op, perBit bool, nq int) (string, error) {
 		if err := checkOp(op, 1, 0); err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("sx %s;", q(op.Qubits[0])), nil
+		return fmt.Sprintf("rx(pi/2) %s; // sx up to global phase", q(op.Qubits[0])), nil
 	case ir.OpRX:
 		if err := checkOp(op, 1, 1); err != nil {
 			return "", err
@@ -514,7 +514,9 @@ func opToOpenQASM2Mode(op ir.Op, perBit bool, nq int) (string, error) {
 		if err := checkOp(op, 2, 0); err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("swap %s, %s;", q(op.Qubits[0]), q(op.Qubits[1])), nil
+		// qelib1.inc has no swap: three CNOTs
+		a, b := q(op.Qubits[0]), q(op.Qubits[1])
+		return fmt.Sprintf("cx %s, %s;\ncx %s, %s;\ncx %s, %s;", a, b, b, a, a, b), nil
 	case ir.OpCCX:
 		if err := checkOp(op, 3, 0); err != nil {
 			return "", err
@@ -584,7 +586,7 @@ func opToOpenQASM2Mode(op ir.Op, perBit bool, nq int) (string, error) {
 			if err != nil {
 				return "", err
 			}
-			parts = append(parts, fmt.Sprintf("%s %s;", cond(op.CondEq), s))
+			parts = append(parts, guardEach(cond(op.CondEq), s)...)
 		}
 		for _, b := range op.Else {
 			s, err := emitBody(b)
@@ -595,7 +597,7 @@ func opToOpenQASM2Mode(op ir.Op, perBit bool, nq int) (string, error) {
 			if op.CondEq == 0 {
 				elseEq = 1
 			}
-			parts = append(parts, fmt.Sprintf("%s %s;", cond(elseEq), s))
+			parts = append(parts, guardEach(cond(elseEq), s)...)
 		}
 		return strings.Join(parts, "\n"), nil
 	case ir.OpWHILE:
@@ -753,7 +755,9 @@ func opToQiskit(op ir.Op) (string, error) {
 		return fmt.Sprintf("qc.cswap(%d, %d, %d)", q[0], q[1], q[2]), nil
 	case ir.OpMEASURE:
 		if len(q) == 0 {
-			return "qc.measure_all()", nil
+			// measure into the declared register; measure_all() would add a
+			// second register and leave c empty
+			return "qc.measure(range(qc.num_qubits), range(qc.num_qubits))", nil
 		}
 		targets := make([]int, len(q))
 		for i, qi := range q {
@@ -1542,4 +1546,22 @@ func opToQSharp(op ir.Op, indent string) (string, error) {
 	default:
 		return "", fmt.Errorf("unsupported gate %q for Q#", op.Kind)
 	}
+}
+
+// guardEach puts an OpenQASM 2 if(...) in front of every statement of a
+// body that expands to several statements (swap, measure lists, ...).
+func guardEach(cond, body string) []string {
+	var out []string
+	for _, line := range strings.Split(body, "\n") {
+		line = strings.TrimSpace(line)
+		if i := strings.Index(line, "//"); i >= 0 {
+			line = strings.TrimSpace(line[:i])
+		}
+		for _, st := range strings.Split(line, ";") {
+			if st = strings.TrimSpace(st); st != "" {
+				out = append(out, fmt.Sprintf("%s %s;", cond, st))
+			}
+		}
+	}
+	return out
 }
