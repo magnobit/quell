@@ -5,6 +5,7 @@ package compiler
 import (
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 
 	"github.com/magnobit/quell/internal/check"
@@ -624,12 +625,19 @@ func toQiskit(p *ir.Program) (string, error) {
 		}
 	}
 	b.WriteString("\n")
-	fmt.Fprintf(&b, "qc = QuantumCircuit(%d, %d)\n", n, n)
+	fmt.Fprintf(&b, "qc = QuantumCircuit(%d, %d)\n", n, max(n, p.NumClbits))
+	all := make([]string, n)
+	for i := range all {
+		all[i] = strconv.Itoa(i)
+	}
+	measureAll := fmt.Sprintf("qc.measure([%s], [%s])", strings.Join(all, ", "), strings.Join(all, ", "))
 	for _, op := range p.Ops {
 		line, err := opToQiskit(op)
 		if err != nil {
 			return "", err
 		}
+		// measure every qubit into the matching classical bit, written out
+		line = strings.ReplaceAll(line, qiskitMeasureAll, measureAll)
 		b.WriteString(line + "\n")
 	}
 	return b.String(), nil
@@ -757,7 +765,7 @@ func opToQiskit(op ir.Op) (string, error) {
 		if len(q) == 0 {
 			// measure into the declared register; measure_all() would add a
 			// second register and leave c empty
-			return "qc.measure(range(qc.num_qubits), range(qc.num_qubits))", nil
+			return qiskitMeasureAll, nil
 		}
 		targets := make([]int, len(q))
 		for i, qi := range q {
@@ -1565,3 +1573,8 @@ func guardEach(cond, body string) []string {
 	}
 	return out
 }
+
+// qiskitMeasureAll is opToQiskit's spelling of "measure every qubit"; the
+// circuit writer replaces it with explicit lists ([0, 1], [0, 1]). It never
+// uses measure_all(), which would add a second classical register.
+const qiskitMeasureAll = "qc.measure(range(qc.num_qubits), range(qc.num_qubits))"
