@@ -167,3 +167,7 @@ features:
     status: experimental
   cudaq_observe_batch:
     status: experimental
+  qec_certificates:
+    status: supported
+  signed_receipts:
+    status: experimental

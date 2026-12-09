@@ -91,5 +91,7 @@ func FeatureStatus() map[string]string {
 		"batched_observe_kernel":       "supported",
 		"torch_layer":                  "experimental",
 		"cudaq_observe_batch":          "experimental",
+		"qec_certificates":             "supported",
+		"signed_receipts":              "experimental",
 	}
 }
