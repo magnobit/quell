@@ -387,15 +387,30 @@ func openQASMCond(op ir.Op) string {
 
 // ── OpenQASM 2.0 (qreg / creg / measure q -> c) ───────────────────────────────
 
+// OpenQASM 2 can only test a whole classical register (if(c==v)). When a
+// program branches on single bits, each Quell classical bit gets its own
+// one-bit register c0, c1, …, so if(ck==v) tests exactly bit k.
 func toOpenQASM2(p *ir.Program) (string, error) {
 	n := numQubits(p)
+	nc := max(n, p.NumClbits)
+	perBit := false
+	for _, op := range p.Ops {
+		perBit = perBit || op.Kind == ir.OpIF
+	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "OPENQASM 2.0;\n")
 	fmt.Fprintf(&b, "include \"qelib1.inc\";\n")
 	fmt.Fprintf(&b, "qreg q[%d];\n", n)
-	fmt.Fprintf(&b, "creg c[%d];\n\n", max(n, p.NumClbits))
+	if perBit {
+		for k := 0; k < nc; k++ {
+			fmt.Fprintf(&b, "creg c%d[1];\n", k)
+		}
+		b.WriteString("\n")
+	} else {
+		fmt.Fprintf(&b, "creg c[%d];\n\n", nc)
+	}
 	for _, op := range p.Ops {
-		line, err := opToOpenQASM2(op)
+		line, err := opToOpenQASM2Mode(op, perBit, n)
 		if err != nil {
 			return "", err
 		}
@@ -404,8 +419,16 @@ func toOpenQASM2(p *ir.Program) (string, error) {
 	return b.String(), nil
 }
 
-func opToOpenQASM2(op ir.Op) (string, error) {
+func opToOpenQASM2(op ir.Op) (string, error) { return opToOpenQASM2Mode(op, false, 0) }
+
+func opToOpenQASM2Mode(op ir.Op, perBit bool, nq int) (string, error) {
 	q := func(i int) string { return fmt.Sprintf("q[%d]", i) }
+	cbit := func(k int) string {
+		if perBit {
+			return fmt.Sprintf("c%d[0]", k)
+		}
+		return fmt.Sprintf("c[%d]", k)
+	}
 	switch op.Kind {
 	case ir.OpH:
 		if err := checkOp(op, 1, 0); err != nil {
@@ -504,7 +527,14 @@ func opToOpenQASM2(op ir.Op) (string, error) {
 		return fmt.Sprintf("crz(%g) %s, %s;", op.Args[0], q(op.Qubits[0]), q(op.Qubits[1])), nil
 	case ir.OpMEASURE:
 		if len(op.Qubits) == 0 {
-			return "measure q -> c;", nil
+			if !perBit {
+				return "measure q -> c;", nil
+			}
+			var parts []string
+			for qi := 0; qi < nq; qi++ {
+				parts = append(parts, fmt.Sprintf("measure q[%d] -> %s;", qi, cbit(qi)))
+			}
+			return strings.Join(parts, "\n"), nil
 		}
 		var parts []string
 		for i, qi := range op.Qubits {
@@ -512,7 +542,7 @@ func opToOpenQASM2(op ir.Op) (string, error) {
 			if i < len(op.MeasTargets) {
 				ci = op.MeasTargets[i]
 			}
-			parts = append(parts, fmt.Sprintf("measure q[%d] -> c[%d];", qi, ci))
+			parts = append(parts, fmt.Sprintf("measure q[%d] -> %s;", qi, cbit(ci)))
 		}
 		return strings.Join(parts, "\n"), nil
 	case ir.OpBARRIER:
@@ -537,7 +567,7 @@ func opToOpenQASM2(op ir.Op) (string, error) {
 			return "", fmt.Errorf("OpenQASM 2 only supports IF c[i]==v — use openqasm (3) for richer conditions")
 		}
 		emitBody := func(body ir.Op) (string, error) {
-			s, err := opToOpenQASM2(body)
+			s, err := opToOpenQASM2Mode(body, perBit, nq)
 			if err != nil {
 				return "", err
 			}
@@ -548,16 +578,13 @@ func opToOpenQASM2(op ir.Op) (string, error) {
 			bodies = []ir.Op{*op.Body}
 		}
 		var parts []string
+		cond := func(v int) string { return fmt.Sprintf("if(c%d==%d)", op.CondCbit, v) }
 		for _, b := range bodies {
 			s, err := emitBody(b)
 			if err != nil {
 				return "", err
 			}
-			if op.CondCbit == 0 {
-				parts = append(parts, fmt.Sprintf("if(c==%d) %s;", op.CondEq, s))
-			} else {
-				parts = append(parts, fmt.Sprintf("if(c[%d]==%d) %s;", op.CondCbit, op.CondEq, s))
-			}
+			parts = append(parts, fmt.Sprintf("%s %s;", cond(op.CondEq), s))
 		}
 		for _, b := range op.Else {
 			s, err := emitBody(b)
@@ -568,11 +595,7 @@ func opToOpenQASM2(op ir.Op) (string, error) {
 			if op.CondEq == 0 {
 				elseEq = 1
 			}
-			if op.CondCbit == 0 {
-				parts = append(parts, fmt.Sprintf("if(c==%d) %s;", elseEq, s))
-			} else {
-				parts = append(parts, fmt.Sprintf("if(c[%d]==%d) %s;", op.CondCbit, elseEq, s))
-			}
+			parts = append(parts, fmt.Sprintf("%s %s;", cond(elseEq), s))
 		}
 		return strings.Join(parts, "\n"), nil
 	case ir.OpWHILE:
