@@ -514,6 +514,15 @@ func applyPauli(t *engine.Tableau, c pauliChoice) {
 // runTableau executes the circuit once on a stabilizer tableau, with noise
 // when noisy is set, and returns the final classical register.
 func (g *programQEC) runTableau(rng *rand.Rand, noisy bool) ([]int, error) {
+	creg, _, err := g.runTableauBranches(rng, noisy)
+	return creg, err
+}
+
+// runTableauBranches also returns, for each IF in program order, whether its
+// Then branch ran. The branch is read from the recorded (possibly flipped)
+// classical register, exactly as the hardware would.
+func (g *programQEC) runTableauBranches(rng *rand.Rand, noisy bool) ([]int, []bool, error) {
+	var taken []bool
 	t := engine.NewTableau(g.nq)
 	creg := make([]int, g.nc)
 	fault := func(locs []pauliLocation) {
@@ -556,6 +565,7 @@ func (g *programQEC) runTableau(rng *rand.Rand, noisy bool) ([]int, error) {
 			} else {
 				ok = creg[o.condBits[0]] == o.condEq
 			}
+			taken = append(taken, ok)
 			branch := o.elseOps
 			if ok {
 				branch = o.thenOps
@@ -568,7 +578,7 @@ func (g *programQEC) runTableau(rng *rand.Rand, noisy bool) ([]int, error) {
 				if noisy {
 					locs, err := gateNoise(b, g.prog)
 					if err != nil {
-						return nil, err
+						return nil, nil, err
 					}
 					fault(locs)
 				}
@@ -578,7 +588,7 @@ func (g *programQEC) runTableau(rng *rand.Rand, noisy bool) ([]int, error) {
 			fault(o.noise)
 		}
 	}
-	return creg, nil
+	return creg, taken, nil
 }
 
 // parities returns each detector's and observable's parity of creg.
@@ -762,6 +772,227 @@ type DecodedResult struct {
 	Observables     int
 	Mechanisms      int
 	BPConvergence   float64
+	// Method is "fixed-dem", or "branch-conditioned" for circuits whose
+	// feed-forward has no fixed error model: each shot is decoded against
+	// the detector error model of the circuit it actually executed.
+	Method string
+	// BranchPatterns counts distinct executed branch patterns (models built).
+	BranchPatterns int
+	// BranchLogicalChanges counts shots whose executed circuit has a
+	// different noiseless logical value than the intended one (an error
+	// flipped a condition and the branches differ by more than a Pauli);
+	// no decoder can correct these, and they count as failures.
+	BranchLogicalChanges int
+	// UndecodableShots counts shots whose executed circuit has detectors
+	// that are not deterministic, so no model exists; they count as failures.
+	UndecodableShots int
+}
+
+// resolve returns the circuit actually executed for one branch pattern: each
+// IF replaced by the ops of the branch taken, with their gate noise.
+func (g *programQEC) resolve(taken []bool) (*programQEC, error) {
+	r := &programQEC{nq: g.nq, nc: g.nc, detectors: g.detectors, obs: g.obs, cbitToDet: g.cbitToDet, cbitToObs: g.cbitToObs, prog: g.prog}
+	k := 0
+	for _, o := range g.ops {
+		if o.kind != ir.OpIF {
+			r.ops = append(r.ops, o)
+			continue
+		}
+		if k >= len(taken) {
+			return nil, fmt.Errorf("sdk: branch pattern shorter than the IFs")
+		}
+		branch := o.elseOps
+		if taken[k] {
+			branch = o.thenOps
+		}
+		k++
+		for _, b := range branch {
+			if b.Kind == ir.OpBARRIER {
+				continue
+			}
+			noise, err := gateNoise(b, g.prog)
+			if err != nil {
+				return nil, err
+			}
+			r.ops = append(r.ops, pop{kind: b.Kind, q: b.Qubits, noise: noise})
+		}
+	}
+	return r, nil
+}
+
+// branchReference returns the noiseless detector and observable parities for
+// one branch pattern. It first uses noiseless runs of the original circuit
+// that took the same branches (so parities that read the measurements which
+// chose the branch stay correct); a pattern only errors can produce falls
+// back to the resolved circuit's own reference. ok is false when neither is
+// deterministic.
+func (g *programQEC) branchReference(taken []bool, seed int64) (ref []int, fromOriginal, ok bool) {
+	rng := rand.New(rand.NewSource(seed + 7))
+	matches := 0
+	for try := 0; try < 4096 && matches < 8; try++ {
+		creg, tk, err := g.runTableauBranches(rng, false)
+		if err != nil || len(tk) != len(taken) {
+			return nil, false, false
+		}
+		same := true
+		for i := range tk {
+			same = same && tk[i] == taken[i]
+		}
+		if !same {
+			continue
+		}
+		par := g.parities(creg)
+		if ref == nil {
+			ref = par
+		} else {
+			for i := range par {
+				if par[i] != ref[i] {
+					return nil, false, false
+				}
+			}
+		}
+		matches++
+	}
+	if ref != nil {
+		return ref, true, true
+	}
+	r, err := g.resolve(taken)
+	if err != nil {
+		return nil, false, false
+	}
+	rref, err := r.reference(seed)
+	if err != nil {
+		return nil, false, false
+	}
+	return rref, false, true
+}
+
+// demDecoder builds a BP+OSD decoder and the observable matrix for a DEM.
+func demDecoder(dem []DEMMechanism, nd, no int) (*BPDecoder, BitMatrix, error) {
+	l := make(BitMatrix, no)
+	for i := range l {
+		l[i] = make([]byte, len(dem))
+	}
+	if len(dem) == 0 || nd == 0 {
+		return nil, l, nil
+	}
+	h := make(BitMatrix, nd)
+	for i := range h {
+		h[i] = make([]byte, len(dem))
+	}
+	priors := make([]float64, len(dem))
+	for j, m := range dem {
+		for _, d := range m.Detectors {
+			h[d][j] = 1
+		}
+		for _, k := range m.Observables {
+			l[k][j] = 1
+		}
+		priors[j] = math.Min(math.Max(m.P, 1e-12), 0.49)
+	}
+	dec, err := newBPDecoderPriors(h, priors, true)
+	return dec, l, err
+}
+
+// branchConditionedRate decodes each shot against the detector error model
+// of the circuit it executed. Models are cached per branch pattern.
+func (g *programQEC) branchConditionedRate(ctx context.Context, shots int, seed int64) (*DecodedResult, error) {
+	ref, err := g.reference(seed)
+	if err != nil {
+		return nil, err
+	}
+	nd := len(g.detectors)
+	type model struct {
+		ok   bool
+		ref  []int
+		dec  *BPDecoder
+		l    BitMatrix
+		mech int
+	}
+	cache := map[string]*model{}
+	res := &DecodedResult{Shots: shots, Detectors: nd, Observables: len(g.obs), Method: "branch-conditioned"}
+	rng := rand.New(rand.NewSource(seed + 1))
+	converged := 0
+	for s := 0; s < shots; s++ {
+		if s&63 == 0 {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+		}
+		creg, taken, err := g.runTableauBranches(rng, true)
+		if err != nil {
+			return nil, err
+		}
+		key := make([]byte, len(taken))
+		for i, t := range taken {
+			key[i] = '0'
+			if t {
+				key[i] = '1'
+			}
+		}
+		m := cache[string(key)]
+		if m == nil {
+			if len(cache) >= 4096 {
+				return nil, fmt.Errorf("sdk: more than 4096 distinct branch patterns; branch-conditioned decoding is limited to 4096 models")
+			}
+			m = &model{}
+			if r, err := g.resolve(taken); err != nil {
+				return nil, err
+			} else if rref, _, ok := g.branchReference(taken, seed); ok {
+				dem := r.dem()
+				m.ok, m.ref, m.mech = true, rref, len(dem)
+				if m.dec, m.l, err = demDecoder(dem, nd, len(g.obs)); err != nil {
+					return nil, err
+				}
+			}
+			cache[string(key)] = m
+			res.Mechanisms = max(res.Mechanisms, m.mech)
+		}
+		if !m.ok {
+			res.UndecodableShots++
+			res.Failures++
+			continue
+		}
+		par := g.parities(creg)
+		syn := make([]byte, nd)
+		for i := 0; i < nd; i++ {
+			syn[i] = byte(par[i] ^ m.ref[i])
+		}
+		pred := make([]byte, len(g.obs))
+		if m.dec != nil && anyBit(syn) {
+			r, err := m.dec.Decode(syn)
+			if err != nil {
+				return nil, err
+			}
+			if r.Converged {
+				converged++
+			}
+			pred = m.l.MulVec(r.Correction)
+		} else {
+			converged++
+		}
+		changed, failed := false, false
+		for k := range g.obs {
+			if m.ref[nd+k] != ref[nd+k] {
+				changed = true
+			}
+			// corrected outcome versus the intended noiseless value
+			if byte(par[nd+k])^pred[k] != byte(ref[nd+k]) {
+				failed = true
+			}
+		}
+		if changed {
+			res.BranchLogicalChanges++
+		}
+		if failed {
+			res.Failures++
+		}
+	}
+	res.BranchPatterns = len(cache)
+	res.LogicalRate = float64(res.Failures) / float64(shots)
+	res.Low, res.High = wilson(res.Failures, shots)
+	res.BPConvergence = float64(converged) / float64(shots)
+	return res, nil
 }
 
 // LogicalErrorRate samples the program and decodes every shot with BP+OSD
@@ -782,10 +1013,10 @@ func (p *Program) LogicalErrorRate(ctx context.Context, shots int, seed int64) (
 		return nil, err
 	}
 	if g.noDEM != "" {
-		return nil, fmt.Errorf("sdk: this circuit has no fixed detector error model, so it cannot be decoded: %s. SampleDetectors samples it exactly", g.noDEM)
+		return g.branchConditionedRate(ctx, shots, seed)
 	}
 	dem := g.dem()
-	res := &DecodedResult{Shots: shots, Detectors: len(g.detectors), Observables: len(g.obs), Mechanisms: len(dem)}
+	res := &DecodedResult{Shots: shots, Detectors: len(g.detectors), Observables: len(g.obs), Mechanisms: len(dem), Method: "fixed-dem", BranchPatterns: 1}
 	dets, obs, err := g.sample(ctx, shots, seed)
 	if err != nil {
 		return nil, err

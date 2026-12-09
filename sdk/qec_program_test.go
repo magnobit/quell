@@ -376,6 +376,110 @@ OBSERVABLE_INCLUDE 0 c[0] c[4]
 	check("observable", e, rate(c.LogicalObservables[0], 0))
 }
 
+// Branch-conditioned decoding: a conditional logical flip written as H S S H
+// (exactly X, but not a Pauli in the IR) has no fixed error model; written as
+// X it does. With identical noise the two circuits are physically the same,
+// so the branch-conditioned decoder must match the fixed-model decoder.
+func TestBranchConditionedDecodingMatchesFixedModel(t *testing.T) {
+	circuit := func(flip string) string {
+		return `NOISE depolarizing2 0.02 ON CNOT
+NOISE measure_flip 0.01 AT 3 4
+H 5
+MEASURE 5 -> c[0]
+IF c[0] == 1 {
+` + flip + `}
+CNOT 0 3
+CNOT 1 3
+CNOT 1 4
+CNOT 2 4
+MEASURE 3 -> c[1]
+MEASURE 4 -> c[2]
+RESET 3
+RESET 4
+CNOT 0 3
+CNOT 1 3
+CNOT 1 4
+CNOT 2 4
+MEASURE 3 -> c[3]
+MEASURE 4 -> c[4]
+MEASURE 0 -> c[5]
+MEASURE 1 -> c[6]
+MEASURE 2 -> c[7]
+DETECTOR c[1]
+DETECTOR c[2]
+DETECTOR c[1] c[3]
+DETECTOR c[2] c[4]
+DETECTOR c[3] c[5] c[6]
+DETECTOR c[4] c[6] c[7]
+OBSERVABLE_INCLUDE 0 c[0] c[5]
+`
+	}
+	hssh := "  H 0\n  S 0\n  S 0\n  H 0\n  H 1\n  S 1\n  S 1\n  H 1\n  H 2\n  S 2\n  S 2\n  H 2\n"
+	pauli := "  X 0\n  X 1\n  X 2\n"
+	cl, err := sdk.Parse(circuit(hssh))
+	if err != nil {
+		t.Fatal(err)
+	}
+	px, err := sdk.Parse(circuit(pauli))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const shots = 30000
+	a, err := cl.LogicalErrorRate(ctx, shots, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := px.LogicalErrorRate(ctx, shots, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Method != "branch-conditioned" || b.Method != "fixed-dem" {
+		t.Fatalf("methods: %s, %s", a.Method, b.Method)
+	}
+	if a.BranchPatterns != 2 || a.UndecodableShots != 0 || a.BranchLogicalChanges != 0 {
+		t.Fatalf("branch-conditioned stats: %+v", a)
+	}
+	se := math.Sqrt((a.LogicalRate*(1-a.LogicalRate) + b.LogicalRate*(1-b.LogicalRate)) / shots)
+	if a.LogicalRate == 0 || math.Abs(a.LogicalRate-b.LogicalRate) > 5*se+1e-3 {
+		t.Fatalf("branch-conditioned %.4f vs fixed model %.4f", a.LogicalRate, b.LogicalRate)
+	}
+	// Decoding must beat taking the raw observable.
+	_, obs, err := cl.SampleDetectors(ctx, shots, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := 0.0
+	for s := range obs {
+		raw += float64(obs[s][0]) / shots
+	}
+	if !(a.LogicalRate < raw) {
+		t.Fatalf("decoding (%.4f) did not improve on the raw observable (%.4f)", a.LogicalRate, raw)
+	}
+	t.Logf("branch-conditioned %.4f, fixed model %.4f, undecoded %.4f", a.LogicalRate, b.LogicalRate, raw)
+
+	// Noise on the conditional gates themselves: still decodable per branch.
+	noisy, err := sdk.Parse("NOISE depolarizing 0.01 ON H S\n" + circuit(hssh))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := noisy.LogicalErrorRate(ctx, shots, 6)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, nobs, err := noisy.SampleDetectors(ctx, shots, 6)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nraw := 0.0
+	for s := range nobs {
+		nraw += float64(nobs[s][0]) / shots
+	}
+	if n.UndecodableShots != 0 || !(n.LogicalRate < nraw/2) {
+		t.Fatalf("noisy conditional gates: decoded %.4f, undecoded %.4f, %+v", n.LogicalRate, nraw, n)
+	}
+	t.Logf("noisy branch gates: decoded %.4f, undecoded %.4f", n.LogicalRate, nraw)
+}
+
 func mustNoise(t *testing.T, p *ir.Program) densitymatrix.NoiseModel {
 	t.Helper()
 	nm, err := densitymatrix.FromProgram(p, 0)
