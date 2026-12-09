@@ -27,7 +27,7 @@ var (
 	bitOneRe        = regexp.MustCompile(`(?i)^bit\s+(\w+)\s*;?\s*$`)
 	gateCallRe      = regexp.MustCompile(`(?i)^([a-z][a-z0-9_]*)\s*(?:\(([^)]*)\))?\s+(.+?)\s*;?\s*$`)
 	qRefRe          = regexp.MustCompile(`(?i)(\w+)\s*\[\s*(\d+)\s*\]|(\w+)`)
-	measureRe       = regexp.MustCompile(`(?i)^measure\s+(.+?)\s*(?:->\s*.+)?\s*;?\s*$`)
+	measureRe       = regexp.MustCompile(`(?i)^measure\s+(.+?)\s*(?:->\s*(.+?))?\s*;?\s*$`)
 	measureAssignRe = regexp.MustCompile(`(?i)^(\w+(?:\s*\[\s*\d+\s*\])?)\s*=\s*measure\s+(.+?)\s*;?\s*$`)
 	// if (c[i] == v) body   |  if(c == v) body   |  optional { } / else
 	ifHeadRe    = regexp.MustCompile(`(?i)^if\s*\(\s*(.+?)\s*\)\s*(.*)$`)
@@ -71,8 +71,10 @@ func convert(src string, addDefaultMeasurement bool) (Result, error) {
 		warnings = append(warnings, fmt.Sprintf("line %d: %s", lineNum, msg))
 	}
 
-	regs := map[string]int{}  // register name → size (1 for scalar qubit)
-	cregs := map[string]int{} // classical register name → size
+	regs := map[string]int{}    // register name → size (1 for scalar qubit)
+	cregs := map[string]int{}   // classical register name → size
+	cregOff := map[string]int{} // classical register name → first Quell classical bit
+	nextClbit := 0
 	nextIdx := 0
 	qubitIndex := map[string]int{} // "q[0]" or "q0" → quell index
 	sawGate := false
@@ -95,7 +97,40 @@ func convert(src string, addDefaultMeasurement bool) (Result, error) {
 		if n < 1 {
 			n = 1
 		}
+		if _, seen := cregOff[name]; !seen {
+			cregOff[name] = nextClbit
+			nextClbit += n
+		}
 		cregs[name] = n
+	}
+	// resolveCbits maps a measurement destination (name[k] or a whole
+	// register) to flat Quell classical bits, registers laid out in
+	// declaration order.
+	resolveCbits := func(dest string, n int) ([]int, error) {
+		dest = strings.TrimSpace(dest)
+		if m := regexp.MustCompile(`^(\w+)\s*\[\s*(\d+)\s*\]$`).FindStringSubmatch(dest); m != nil {
+			size, ok := cregs[m[1]]
+			if !ok {
+				return nil, fmt.Errorf("unknown classical register %s", m[1])
+			}
+			k, _ := strconv.Atoi(m[2])
+			if k >= size {
+				return nil, fmt.Errorf("%s has %d bits", m[1], size)
+			}
+			return []int{cregOff[m[1]] + k}, nil
+		}
+		size, ok := cregs[dest]
+		if !ok {
+			return nil, fmt.Errorf("unknown classical register %s", dest)
+		}
+		if size != n {
+			return nil, fmt.Errorf("measuring %d qubits into %s[%d]", n, dest, size)
+		}
+		out := make([]int, n)
+		for i := range out {
+			out[i] = cregOff[dest] + i
+		}
+		return out, nil
 	}
 
 	// Pending else after a binary if (c[i]==0|1): invert condition for else body.
@@ -148,6 +183,19 @@ func convert(src string, addDefaultMeasurement bool) (Result, error) {
 		if len(quellGates) == 0 {
 			return
 		}
+		if cbit < 0 { // whole classical register: braced IF, then ELSE block
+			if forElse {
+				out.WriteString("ELSE {\n")
+			} else {
+				fmt.Fprintf(&out, "IF c == %d {\n", eq)
+			}
+			for _, g := range quellGates {
+				fmt.Fprintf(&out, "  %s\n", g)
+			}
+			out.WriteString("}\n")
+			sawGate = true
+			return
+		}
 		if len(quellGates) == 1 {
 			fmt.Fprintf(&out, "IF c[%d]==%d %s\n", cbit, eq, quellGates[0])
 		} else {
@@ -160,48 +208,40 @@ func convert(src string, addDefaultMeasurement bool) (Result, error) {
 		sawGate = true
 	}
 
+	// parseCond maps an OpenQASM condition to a Quell classical bit and
+	// value; cbit -1 means the whole Quell register (IF c == v).
 	parseCond := func(cond string) (cbit, eq int, ok bool, msg string) {
 		cond = strings.TrimSpace(cond)
-		// c[i] == v
+		// reg[i] == v
 		if m := regexp.MustCompile(`(?i)^(\w+)\s*\[\s*(\d+)\s*\]\s*==\s*(\d+)$`).FindStringSubmatch(cond); m != nil {
-			cbit, _ = strconv.Atoi(m[2])
+			i, _ := strconv.Atoi(m[2])
 			eq, _ = strconv.Atoi(m[3])
-			return cbit, eq, true, ""
+			if eq != 0 && eq != 1 {
+				return 0, 0, false, fmt.Sprintf("bit condition %s must compare with 0 or 1", cond)
+			}
+			return cregOff[m[1]] + i, eq, true, ""
 		}
-		// c == v  (OpenQASM 2 register equality)
+		// reg == v  (OpenQASM 2 register equality: every bit of reg must match v)
 		if m := regexp.MustCompile(`(?i)^(\w+)\s*==\s*(\d+)$`).FindStringSubmatch(cond); m != nil {
 			name := m[1]
 			eq, _ = strconv.Atoi(m[2])
-			size := cregs[name]
-			if size == 0 {
-				size = 1 // assume single-bit if undeclared
+			size, declared := cregs[name]
+			if !declared {
+				return 0, 0, false, fmt.Sprintf("unknown classical register %s", name)
 			}
 			if size == 1 {
 				if eq != 0 && eq != 1 {
 					return 0, 0, false, fmt.Sprintf("creg %s has 1 bit — condition value must be 0 or 1", name)
 				}
-				return 0, eq, true, ""
+				return cregOff[name], eq, true, ""
 			}
-			// Multi-bit: only map power-of-two / small ints to a single bit when clear.
-			if eq == 0 {
-				return 0, 0, true, ""
+			if eq >= 1<<size {
+				return 0, 0, false, fmt.Sprintf("%s==%d can never hold: %s has %d bits", name, eq, name, size)
 			}
-			// Find single set bit
-			bit := -1
-			v := eq
-			for i := 0; i < size && v > 0; i++ {
-				if v&1 == 1 {
-					if bit >= 0 {
-						return 0, 0, false, fmt.Sprintf("if(%s==%d) needs multiple bits — Quell IF is single-bit only; use OpenQASM 3 bit tests or decompose", name, eq)
-					}
-					bit = i
-				}
-				v >>= 1
+			if len(cregs) == 1 {
+				return -1, eq, true, ""
 			}
-			if bit < 0 {
-				return 0, 0, false, fmt.Sprintf("unsupported condition %s==%d", name, eq)
-			}
-			return bit, 1, true, ""
+			return 0, 0, false, fmt.Sprintf("if(%s==%d) compares one multi-bit register among several; Quell compares single bits or the whole register — split the register or use OpenQASM 3 bit tests", name, eq)
 		}
 		return 0, 0, false, "unsupported if condition (use c[i]==v or creg==int)"
 	}
@@ -339,12 +379,31 @@ func convert(src string, addDefaultMeasurement bool) (Result, error) {
 			continue
 		}
 
-		emitMeasure := func(qubitExpr string) {
+		emitMeasure := func(qubitExpr, dest string) {
 			qs, err := resolveQubits(qubitExpr, qubitIndex, regs)
 			if err != nil {
 				warn(lineNum, err.Error()+" — measure skipped")
 				out.WriteString("// skipped measure: " + line + "\n")
 				return
+			}
+			if dest != "" && len(qs) > 0 {
+				cbs, err := resolveCbits(dest, len(qs))
+				if err != nil {
+					warn(lineNum, err.Error()+" — measure skipped")
+					out.WriteString("// skipped measure: " + line + "\n")
+					return
+				}
+				same := true
+				for i := range qs {
+					same = same && cbs[i] == qs[i]
+				}
+				if !same { // destination differs from Quell's default c[qubit]
+					for i, q := range qs {
+						fmt.Fprintf(&out, "MEASURE %d -> c[%d]\n", q, cbs[i])
+					}
+					sawGate = true
+					return
+				}
 			}
 			if len(qs) == 0 {
 				out.WriteString("MEASURE\n")
@@ -362,12 +421,12 @@ func convert(src string, addDefaultMeasurement bool) (Result, error) {
 		}
 
 		if m := measureAssignRe.FindStringSubmatch(line); m != nil {
-			emitMeasure(m[2])
+			emitMeasure(m[2], m[1])
 			pendingElse.armed = false
 			continue
 		}
 		if m := measureRe.FindStringSubmatch(line); m != nil {
-			emitMeasure(m[1])
+			emitMeasure(m[1], m[2])
 			pendingElse.armed = false
 			continue
 		}
@@ -399,6 +458,9 @@ func convert(src string, addDefaultMeasurement bool) (Result, error) {
 		// while (…) { … } → Quell WHILE … MAX n (default 32)
 		if m := whileHeadRe.FindStringSubmatch(line); m != nil {
 			cbit, eq, ok, msg := parseCond(m[1])
+			if ok && cbit < 0 {
+				ok, msg = false, "while on a whole multi-bit register is not supported; test a single bit"
+			}
 			if !ok {
 				warn(lineNum, "while: "+msg)
 				out.WriteString("// unsupported: " + line + "\n")
@@ -552,7 +614,7 @@ func convert(src string, addDefaultMeasurement bool) (Result, error) {
 				if eq == 0 {
 					elseEq = 1
 				}
-				if eq != 0 && eq != 1 {
+				if cbit >= 0 && eq != 0 && eq != 1 {
 					warn(lineNum, "else after if with non-binary condition skipped")
 				} else {
 					eb, _, eMsg := collectBraceBody(inlineElse, allLines, i)
@@ -563,7 +625,7 @@ func convert(src string, addDefaultMeasurement bool) (Result, error) {
 					}
 				}
 				pendingElse.armed = false
-			} else if eq == 0 || eq == 1 {
+			} else if cbit < 0 || eq == 0 || eq == 1 {
 				pendingElse = elseCtx{cbit: cbit, eq: eq, armed: true}
 			} else {
 				pendingElse.armed = false
