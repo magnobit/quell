@@ -25,7 +25,9 @@ __all__ = ["QuantumFunction", "QuantumLayer", "quantum_kernel"]
 
 
 def _evaluate(cl: QuellClient, source: str, observables: list[str], names: list[str],
-              rows: list[list[float]], gradient: bool, method: str) -> dict[str, Any]:
+              rows: list[list[float]], gradient: bool, method: str, engine: str | None) -> dict[str, Any]:
+    if engine:  # CUDA-Q: parameter-shift over all parameters
+        return cl.observe_batch(source, observables, rows, names=names, gradient=gradient, engine=engine)
     return cl.observe_batch(source, observables, rows, names=names, gradient=gradient,
                             method=method, wrt=names if gradient else None)
 
@@ -43,7 +45,7 @@ class QuantumFunction(torch.autograd.Function):
         w = weights.detach().to(torch.float64).cpu()
         rows = torch.cat([x, w.expand(x.shape[0], -1)], dim=1).tolist()
         need = inputs.requires_grad or weights.requires_grad
-        data = _evaluate(cl, source, obs, names, rows, need, spec["method"])
+        data = _evaluate(cl, source, obs, names, rows, need, spec["method"], spec.get("engine"))
         out = torch.tensor(data["values"], dtype=inputs.dtype, device=inputs.device)
         if need:
             # jac[b, k, j] = d y[b, k] / d names[j]
@@ -71,11 +73,13 @@ class QuantumLayer(torch.nn.Module):
     inputs: PARAM names fed from the input tensor's columns, in order.
     weights: PARAM names trained as this layer's parameters.
     method: gradient rule (auto, parameter-shift, adjoint, finite-difference).
+    engine: None for Quell's exact CPU engine, or "cudaq:<target>" (for example
+        "cudaq:nvidia" on a GPU, "cudaq:qpp-cpu" without one).
     """
 
     def __init__(self, source: str | Program | Circuit, observables: Sequence[str], inputs: Sequence[str],
                  weights: Sequence[str] = (), *, init: torch.Tensor | None = None, method: str = "auto",
-                 client: QuellClient | None = None):
+                 engine: str | None = None, client: QuellClient | None = None):
         super().__init__()
         if not observables:
             raise InvalidInput("QuantumLayer needs at least one observable")
@@ -88,6 +92,7 @@ class QuantumLayer(torch.nn.Module):
         self.input_names = list(inputs)
         self.weight_names = list(weights)
         self.method = method
+        self.engine = engine
         if init is None:
             init = torch.rand(len(self.weight_names), dtype=torch.float64) * 2 * math.pi
         if init.shape != (len(self.weight_names),):
@@ -101,7 +106,7 @@ class QuantumLayer(torch.nn.Module):
         if x.dim() != 2 or x.shape[1] != len(self.input_names):
             raise InvalidInput(f"expected input of shape [batch, {len(self.input_names)}], got {list(x.shape)}")
         spec = dict(client=self.client, source=self.source, observables=self.observables,
-                    inputs=self.input_names, weights=self.weight_names, method=self.method)
+                    inputs=self.input_names, weights=self.weight_names, method=self.method, engine=self.engine)
         y = QuantumFunction.apply(x, self.weights.to(x.dtype), spec)
         return y.squeeze(0) if single else y
 

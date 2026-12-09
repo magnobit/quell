@@ -165,3 +165,5 @@ features:
     status: supported
   torch_layer:
     status: experimental
+  cudaq_observe_batch:
+    status: experimental

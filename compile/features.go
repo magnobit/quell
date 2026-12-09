@@ -90,5 +90,6 @@ func FeatureStatus() map[string]string {
 		"algorithm_library":            "supported",
 		"batched_observe_kernel":       "supported",
 		"torch_layer":                  "experimental",
+		"cudaq_observe_batch":          "experimental",
 	}
 }

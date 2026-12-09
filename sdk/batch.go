@@ -4,7 +4,11 @@ import (
 	"context"
 	"fmt"
 	"runtime"
+	"strings"
 	"sync"
+
+	"github.com/magnobit/quell/internal/cudaq"
+	"github.com/magnobit/quell/internal/parser"
 )
 
 // Batch limits keep one request bounded in memory and time.
@@ -24,12 +28,26 @@ type BatchOptions struct {
 	Wrt []string
 	// Workers bounds the parallelism (default: GOMAXPROCS).
 	Workers int
+	// Engine selects where the batch runs. Empty is Quell's own exact CPU
+	// engine. "cudaq:<target>" runs it through CUDA-Q (targets: qpp-cpu,
+	// nvidia, nvidia-fp64, nvidia-mgpu, tensornet); GPU targets need an
+	// NVIDIA GPU and CUDA-Q installed, and never fall back. CUDA-Q gradients
+	// use the parameter-shift rule (Method must be empty or parameter-shift).
+	Engine string
+}
+
+// BatchTarget reports where a CUDA-Q batch ran.
+type BatchTarget struct {
+	Target  string
+	Version string
+	Device  any
 }
 
 // BatchResult holds ObserveBatch's output, indexed [entry][observable].
 type BatchResult struct {
 	Values    [][]float64
 	Gradients [][]map[string]float64 // nil unless BatchOptions.Gradient
+	CUDAQ     *BatchTarget           // set when Engine is cudaq:<target>
 }
 
 // ObserveBatch evaluates exact noiseless expectation values of several
@@ -43,6 +61,9 @@ func (p *Program) ObserveBatch(ctx context.Context, observables []string, batch 
 	}
 	if len(batch) == 0 || len(batch) > MaxBatch {
 		return nil, fmt.Errorf("sdk: observe_batch needs 1..%d parameter sets", MaxBatch)
+	}
+	if opt.Engine != "" {
+		return p.observeBatchCUDAQ(ctx, observables, batch, opt)
 	}
 	m, err := p.analysisModel()
 	if err != nil {
@@ -75,6 +96,36 @@ func (p *Program) ObserveBatch(ctx context.Context, observables []string, batch 
 		return nil, err
 	}
 	return res, nil
+}
+
+func (p *Program) observeBatchCUDAQ(ctx context.Context, observables []string, batch []map[string]float64, opt BatchOptions) (*BatchResult, error) {
+	target, ok := strings.CutPrefix(opt.Engine, "cudaq:")
+	if !ok {
+		return nil, fmt.Errorf("sdk: unknown batch engine %q (use cudaq:<target>)", opt.Engine)
+	}
+	if opt.Gradient && opt.Method != "" && opt.Method != "auto" && opt.Method != "parameter-shift" {
+		return nil, fmt.Errorf("sdk: CUDA-Q batches compute gradients by parameter-shift only")
+	}
+	if opt.Gradient && len(opt.Wrt) > 0 {
+		return nil, fmt.Errorf("sdk: CUDA-Q batches return gradients for all parameters; Wrt is not supported")
+	}
+	byName := map[string]parser.ObservableDecl{}
+	for _, o := range p.circ.Observables {
+		byName[o.Name] = o
+	}
+	var decls []parser.ObservableDecl
+	for _, name := range observables {
+		o, ok := byName[name]
+		if !ok {
+			return nil, fmt.Errorf("sdk: unknown observable %q", name)
+		}
+		decls = append(decls, o)
+	}
+	r, err := cudaq.ObserveBatch(ctx, p.prog, decls, batch, target, opt.Gradient)
+	if err != nil {
+		return nil, err
+	}
+	return &BatchResult{Values: r.Values, Gradients: r.Gradients, CUDAQ: &BatchTarget{Target: r.Target, Version: r.Version, Device: r.Device}}, nil
 }
 
 // Kernel returns the fidelity quantum kernel K[i][j] = |<psi(x_i)|psi(x_j)>|^2,

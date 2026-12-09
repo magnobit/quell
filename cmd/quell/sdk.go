@@ -317,11 +317,15 @@ func executeSDKv11(ctx context.Context, req sdkRequest, problem func(string, err
 		}
 		return map[string]any{"qubits": p.NumQubits(), "amplitudes": pairs}, nil
 	case "observe_batch":
-		res, err := p.ObserveBatch(ctx, req.Observables, req.Batch, sdk.BatchOptions{Gradient: req.WithGrad, Method: req.Method, Wrt: req.Wrt})
+		res, err := p.ObserveBatch(ctx, req.Observables, req.Batch, sdk.BatchOptions{Gradient: req.WithGrad, Method: req.Method, Wrt: req.Wrt, Engine: req.Engine})
 		if err != nil {
 			return classify(err)
 		}
-		data := map[string]any{"observables": req.Observables, "values": res.Values}
+		data := map[string]any{"observables": req.Observables, "values": res.Values, "engine": "quell-exact"}
+		if res.CUDAQ != nil {
+			data["engine"] = "cudaq"
+			data["cudaq"] = map[string]any{"target": res.CUDAQ.Target, "version": res.CUDAQ.Version, "device": res.CUDAQ.Device}
+		}
 		if req.WithGrad {
 			data["gradients"] = res.Gradients
 			data["method"] = firstNonEmpty(req.Method, "auto")

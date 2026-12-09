@@ -1132,7 +1132,7 @@ Use the QubitLabs simulator for algorithm development. Switch to real hardware o
 - [x] `quantum fn` kernels, inlined into the existing instruction list — v0.9.0. `gate` stays a macro. `controlled` lowers the reversible subset in v0.10.0 and rejects measurement and reset.
 - [x] Pauli observables and exact local `expectation` — v0.9.0. Not an IR opcode.
 - [x] `quell draw`, `state`, `observe`, `gradient`, `vqe` and a `bit_flip` noise channel — CLI and library only (`quell/analysis`). No syntax, no IR change. Local statevector, exact, ≤ 24 qubits.
-- [x] SDK `observe_batch` (values and Jacobians for many parameter sets, parallel on the CPU) and `kernel` (fidelity quantum kernel), with a PyTorch `QuantumLayer` in the Python SDK — no syntax, no IR change. Exact, noiseless, CPU only.
+- [x] SDK `observe_batch` (values and Jacobians for many parameter sets, parallel on the CPU) and `kernel` (fidelity quantum kernel), with a PyTorch `QuantumLayer` in the Python SDK — no syntax, no IR change. Exact, noiseless, CPU only. A batch can instead run through CUDA-Q (`engine: "cudaq:<target>"`, targets qpp-cpu, nvidia, nvidia-fp64, nvidia-mgpu, tensornet) with parameter-shift gradients; GPU targets are experimental and have no fallback.
 - [x] String interpolation in `println`, using the same formatter as `format` — v0.9.0.
 - [x] Native noise models (depolarising, amplitude damping) — stochastic local sim + `NOISE` / `--noise`
 - [x] Quantum Digital Twin / multi-provider estimate (`quell estimate` + Cloud Benchmark; educational cost models)

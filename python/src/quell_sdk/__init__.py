@@ -394,13 +394,19 @@ class QuellClient:
 
     def observe_batch(self, program: Program | Circuit | str, observables: list[str], batch: Any, *,
                       names: list[str] | None = None, gradient: bool = False, method: str = "auto",
-                      wrt: list[str] | None = None, cancel: Event | None = None) -> dict[str, Any]:
+                      wrt: list[str] | None = None, engine: str | None = None,
+                      cancel: Event | None = None) -> dict[str, Any]:
         """Exact noiseless expectation values for many parameter sets at once, run
         in parallel on the CPU. batch is a list of {name: value} mappings, or rows
         of numbers (e.g. a NumPy array) with names= naming the columns.
 
         Returns {"values": [[...per observable] per row]} and, with gradient=True,
-        {"gradients": [[{param: d/dparam} per observable] per row]}."""
+        {"gradients": [[{param: d/dparam} per observable] per row]}.
+
+        engine=None uses Quell's exact CPU engine. engine="cudaq:<target>" runs the
+        batch through CUDA-Q: "cudaq:qpp-cpu" anywhere CUDA-Q is installed, and
+        "cudaq:nvidia", "cudaq:nvidia-fp64", "cudaq:nvidia-mgpu" or "cudaq:tensornet"
+        on an NVIDIA GPU (no fallback). CUDA-Q gradients use parameter-shift."""
         self._has("observe_batch")
         if isinstance(observables, str):
             observables = [observables]
@@ -408,6 +414,8 @@ class QuellClient:
                                       batch=self._batch(batch, names, "batch"))
         if gradient:
             fields.update(with_gradient=True, method=method, wrt=list(wrt or []))
+        if engine:
+            fields["engine"] = engine
         data = self._request("observe_batch", cancel=cancel, **fields)
         return data
 

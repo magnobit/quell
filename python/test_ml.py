@@ -45,6 +45,23 @@ class Batch(unittest.TestCase):
                 for n in names:
                     self.assertAlmostEqual(r["gradients"][i][k][n], g[n], places=9)
 
+    def test_cudaq_engine(self):
+        try:
+            import cudaq  # noqa: F401
+        except ImportError:
+            self.skipTest("cudaq not installed")
+        rows = [[0.3, -0.4, 0.2, 0.9], [1.1, 0.5, -0.7, 0.1]]
+        names = ["x0", "x1", "w0", "w1"]
+        a = self.c.observe_batch(SRC, ["z0", "zz"], rows, names=names, gradient=True)
+        b = self.c.observe_batch(SRC, ["z0", "zz"], rows, names=names, gradient=True, engine="cudaq:qpp-cpu")
+        self.assertEqual(b["engine"], "cudaq")
+        self.assertEqual(b["cudaq"]["target"], "qpp-cpu")
+        for i in range(2):
+            for k in range(2):
+                self.assertAlmostEqual(a["values"][i][k], b["values"][i][k], places=6)
+                for n in names:
+                    self.assertAlmostEqual(a["gradients"][i][k][n], b["gradients"][i][k][n], places=6)
+
     def test_bad_rows(self):
         with self.assertRaises(InvalidInput):
             self.c.observe_batch(SRC, ["z0"], [[1.0, 2.0]])

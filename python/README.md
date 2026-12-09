@@ -68,7 +68,7 @@ layer = QuantumLayer(source, observables=["z0", "z1"], inputs=["x0", "x1"], weig
 model = torch.nn.Sequential(torch.nn.Linear(4, 2), layer, torch.nn.Linear(2, 1))
 ```
 
-The forward pass is one batched call. Gradients are exact (parameter-shift where it applies) and flow to both the inputs and the layer's weights. These run noiselessly on the CPU; GPU back ends are not part of this release.
+The forward pass is one batched call. Gradients are exact (parameter-shift where it applies) and flow to both the inputs and the layer's weights. These run noiselessly on Quell's exact CPU engine by default. Pass `engine="cudaq:nvidia"` (or `nvidia-fp64`, `nvidia-mgpu`, `tensornet`) to `observe_batch` or `QuantumLayer` to run the same batch, with parameter-shift gradients, through CUDA-Q on an NVIDIA GPU; `engine="cudaq:qpp-cpu"` uses CUDA-Q's CPU simulator. GPU targets need CUDA-Q and a GPU, report the device they used, and never fall back to the CPU.
 
 ## Error correction
 
