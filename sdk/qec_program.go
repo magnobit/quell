@@ -31,6 +31,7 @@ type pop struct {
 	// the Pauli applied on each branch (also as ops for the tableau).
 	condBits         []int
 	condEq           int
+	wholeReg         bool // IF c == v over the whole register (little-endian)
 	thenOps, elseOps []ir.Op
 	diffX, diffZ     []byte // Then (+) Else Pauli, applied when the condition flips
 }
@@ -226,7 +227,12 @@ func (g *programQEC) feedForward(op ir.Op, p *ir.Program) (pop, error) {
 	po := pop{kind: ir.OpIF, condEq: op.CondEq, diffX: make([]byte, g.nq), diffZ: make([]byte, g.nq)}
 	switch {
 	case op.CondCbit < 0:
-		return po, fmt.Errorf("sdk: IF on the whole classical register is not supported in detector error models; test single bits (IF c[k] == 1)")
+		// Whether an error flips this branch depends on the whole register's
+		// value in that shot, so there is no fixed error model.
+		po.wholeReg = true
+		if g.noDEM == "" {
+			g.noDEM = "an IF tests the whole classical register, so whether an error changes the branch depends on each shot's outcomes"
+		}
 	case op.CondRightBit >= 0:
 		po.condBits = []int{op.CondCbit, op.CondRightBit}
 	default:
@@ -537,7 +543,15 @@ func (g *programQEC) runTableau(rng *rand.Rand, noisy bool) ([]int, error) {
 			}
 		case ir.OpIF:
 			var ok bool
-			if len(o.condBits) == 2 {
+			if o.wholeReg {
+				v := 0
+				for i, bit := range creg {
+					if bit != 0 && i < 62 {
+						v |= 1 << i
+					}
+				}
+				ok = v == o.condEq
+			} else if len(o.condBits) == 2 {
 				ok = creg[o.condBits[0]] == creg[o.condBits[1]]
 			} else {
 				ok = creg[o.condBits[0]] == o.condEq

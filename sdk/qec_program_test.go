@@ -308,6 +308,74 @@ OBSERVABLE_INCLUDE 0 c[1] c[2]
 	}
 }
 
+// IF over the whole classical register: exact sampling must match
+// state-vector trajectories, and the DEM must explain why it has none.
+// c[1] is always 1, so IF c == 3 copies the random c[0] into c[4].
+func TestWholeRegisterIFExactSampling(t *testing.T) {
+	src := `NOISE depolarizing 0.04 ON H X
+NOISE depolarizing2 0.02 ON CNOT
+H 0
+CNOT 0 2
+X 1
+MEASURE 0 -> c[0]
+MEASURE 1 -> c[1]
+IF c == 3 {
+  X 4
+}
+MEASURE 2 -> c[2]
+MEASURE 4 -> c[4]
+DETECTOR c[0] c[2]
+DETECTOR c[1]
+OBSERVABLE_INCLUDE 0 c[0] c[4]
+`
+	p, err := sdk.Parse(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.DetectorErrorModel(); err == nil || !strings.Contains(err.Error(), "whole classical register") {
+		t.Fatalf("expected whole-register explanation, got %v", err)
+	}
+	const shots = 40000
+	dets, obs, err := p.SampleDetectors(ctx, shots, 9)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _ := parser.Parse(src)
+	res, err := simulate.RunProgramOpts(ir.Lower(c), simulate.Options{Shots: shots, Seed: 21, CaptureClassical: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rate := func(bits []int, ref int) float64 {
+		r := 0.0
+		for reg, n := range res.ClassicalCounts {
+			v := ref
+			for _, b := range bits {
+				v ^= int(reg[len(reg)-1-b] - '0')
+			}
+			r += float64(v*n) / shots
+		}
+		return r
+	}
+	check := func(what string, exact, traj float64) {
+		if exact < 0.003 || math.Abs(exact-traj) > 5*math.Sqrt(traj/shots)+2e-3 {
+			t.Fatalf("%s: exact stabilizer %.4f, trajectories %.4f", what, exact, traj)
+		}
+	}
+	refs := []int{0, 1} // noiseless parities: c0^c2 = 0, c1 = 1
+	for d, bits := range c.Detectors {
+		e := 0.0
+		for s := range dets {
+			e += float64(dets[s][d]) / shots
+		}
+		check("detector", e, rate(bits, refs[d]))
+	}
+	e := 0.0
+	for s := range obs {
+		e += float64(obs[s][0]) / shots
+	}
+	check("observable", e, rate(c.LogicalObservables[0], 0))
+}
+
 func mustNoise(t *testing.T, p *ir.Program) densitymatrix.NoiseModel {
 	t.Helper()
 	nm, err := densitymatrix.FromProgram(p, 0)
