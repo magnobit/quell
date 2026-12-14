@@ -7,7 +7,7 @@ package compile
 // on purpose until a release unifies them.
 const (
 	ModuleTag        = "v1.3.0"
-	PublishedWrapper = "v0.1.0"
+	PublishedWrapper = "v0.2.1"
 	InTreeBinary     = "0.0.9"
 )
 
