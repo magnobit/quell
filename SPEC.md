@@ -1,6 +1,6 @@
 # Quell Language Specification
 
-Version: 0.10.0
+Version: 0.11.0
 
 ---
 
@@ -12,7 +12,7 @@ Quell is a domain-specific language for quantum circuits and a limited amount of
 - **Human-readable**: one gate per line, plus block forms for control flow and macros.
 - **Checked**: the compiler validates arity, angles, and qubit constraints before producing output.
 
-Language version in this document is **0.10.0**. That number is not the CLI version and not the IR schema version. 0.9.0 adds host arrays, qubit registers, `quantum fn`, observables, and string interpolation in `print` / `println`. 0.10.0 lowers controlled kernels for a reversible subset and adds host task calls. `async`, `await`, `all`, `race`, `timeout`, `cancel`, and `task` are not reserved identifiers. A host function with one of those names keeps the 0.9 meaning. The scheduler builtin is used only when no such function is declared. Host `for` ranges stay inclusive.
+Language version in this document is **0.11.0**. That number is not the CLI version and not the IR schema version. 0.9.0 adds host arrays, qubit registers, `quantum fn`, observables, and string interpolation in `print` / `println`. 0.10.0 lowers controlled kernels for a reversible subset and adds host task calls. 0.11.0 adds `MEASURE ALL` and `ALL` operands, register broadcast and slices, angle expressions, gate angle parameters and standard-library gates; 0.10.0 programs are unchanged. `async`, `await`, `all`, `race`, `timeout`, `cancel`, and `task` are not reserved identifiers. A host function with one of those names keeps the 0.9 meaning. The scheduler builtin is used only when no such function is declared. Host `for` ranges stay inclusive.
 
 ### Three control-flow layers
 
@@ -106,6 +106,40 @@ Rules:
 - Mixing named and indexed qubits is supported; indices continue after the last declared name
 - Multiple names on one line (comma-separated) or across multiple `qubit` lines
 
+### ALL, registers and slices (0.11.0)
+
+```quell
+qubit q[4]
+H q            // H on q[0], q[1], q[2], q[3]
+X q[1..2]      // inclusive slice: q[1], q[2]
+CNOT q[0] q[1..3]   // CNOT q[0] q[1]; CNOT q[0] q[2]; CNOT q[0] q[3]
+RESET ALL      // every qubit of the program
+MEASURE ALL    // same as MEASURE
+```
+
+- A single-qubit gate (and `RESET`) applies to every qubit of its operand. `ALL` means every qubit of the whole program, resolved once its width is known.
+- A multi-qubit gate pairs its operands element by element. A single qubit repeats; register operands must have equal lengths.
+- `MEASURE` and `BARRIER` take every qubit listed. `ALL` cannot be mixed with other operands.
+
+### Angle expressions (0.11.0)
+
+An angle may be an expression written without spaces that is linear in at most one parameter: `theta/2`, `-theta`, `2*theta`, `PI/4*theta`, `theta+PI/2`, `0.5*(theta-PI)`. Constant expressions such as `PI/2*3` or `(1+1)/4` fold to numbers. Products or quotients of two parameters, and division by a parameter, are errors. Gradients apply the chain rule.
+
+### Gate angle parameters (0.11.0)
+
+```quell
+gate zz(theta) a b {
+  CNOT a b
+  RZ theta b
+  CNOT a b
+}
+PARAM gamma
+zz(gamma/2) 0 1
+zz(-0.8) 1 2
+```
+
+Angle arguments go in parentheses after the gate name and may be numbers, parameters or expressions.
+
 ### File imports
 
 ```quell
@@ -170,6 +204,37 @@ The U gate applies the sequence Rz(λ)·Ry(θ)·Rz(φ). It covers every possible
 | CRZ | `CRZ θ control target` | Controlled-RZ |
 
 Note: control and target qubits must be different indices.
+
+### Standard-library gates
+
+These are expanded at parse time into exact sequences of the core gates above (equal to the textbook matrix, including global phase), so every simulator, engine and compile target supports them. Compile output shows the expanded core gates.
+
+| Gate | Syntax | Description |
+|---|---|---|
+| SXDG | `SXDG q` | Inverse √X (SX†) |
+| CY | `CY control target` | Controlled-Y |
+| CH | `CH control target` | Controlled-Hadamard |
+| CP | `CP θ control target` | Controlled phase: e^{iθ} on \|11⟩. |
+| RXX | `RXX θ q0 q1` | exp(-iθ X⊗X/2) |
+| RYY | `RYY θ q0 q1` | exp(-iθ Y⊗Y/2) |
+| RZZ | `RZZ θ q0 q1` | exp(-iθ Z⊗Z/2) |
+| MCX | `MCX c1 … cn target` | Multi-controlled X, 1 to 8 controls, exact without ancillas (gate count grows about 3ⁿ) |
+| MCZ | `MCZ c1 … cn target` | Multi-controlled Z, same rules |
+| EXP_PAULI | `EXP_PAULI θ WORD q0 q1 …` | exp(−iθ/2·P) for a Pauli word such as `XZY` (one letter I/X/Y/Z per qubit); `EXP_PAULI θ ZZ a b` equals `RZZ θ a b` |
+
+### Inverse blocks
+
+`INV { … }` applies the adjoint of the enclosed unitary gates: their order is reversed and each gate is replaced by its exact inverse (angles negated, S↔SDG, T↔TDG, SX↔SXDG, U(θ,φ,λ)→U(−θ,−λ,−φ), ISWAP→Z, Z, ISWAP). Measurement, reset and classical control are not allowed inside.
+
+`UNITARY name q0 [q1 [q2]] = [[…], …]` declares a custom gate from its matrix (1–3 qubits, 2ᵏ×2ᵏ). Entries are complex expressions using numbers, `i`, `PI`, `sqrt`, `exp`, `sin`, `cos`, `+ - * /` and parentheses, e.g. `exp(i*PI/4)` or `1/sqrt(2)`. The matrix may continue over several lines. Basis index is Σ bitⱼ·2ʲ with bit j the j-th qubit parameter, the same order as state vectors. The matrix must be unitary to within 1e-4 (so typed decimals such as 0.7071 work); it is then made exactly unitary and compiled exactly: a two-qubit matrix by the KAK (Cartan) decomposition into at most 3 CNOTs plus one-qubit gates (none when it is a product of one-qubit gates), a three-qubit matrix by the quantum Shannon decomposition into at most 24 CNOTs (two-qubit factors by KAK, multiplexed RY/RZ rotations), with an exact Givens-rotation fallback if a numerical check fails. The result equals the matrix up to a global phase. The gate is then used like any other (`name 0 1`), including inside `INV`, `FOR`, `IF` and other gate bodies. User gates defined with `gate` are likewise visible inside nested blocks; a gate that calls itself is rejected.
+
+```quell
+PARAM theta
+INV {
+  H 0
+  CRZ theta/2 0 1
+}
+```
 
 ### Three-qubit gates
 
@@ -563,7 +628,10 @@ Single-line form: `gate bell a b { H a; CNOT a b }`.
 
 ### Noise models (local sim)
 
-Stochastic (trajectory) channels applied after each gated qubit. Not a density-matrix simulator.
+Channels are applied after each gate, on each qubit the gate touched, in the order depolarizing, amplitude damping, phase damping, bit flip; readout error flips each final readout bit.
+
+- The default local simulator samples these channels as stochastic trajectories.
+- `quell simulate --engine density-matrix` (and portable `--engine density-matrix`) evaluates the same channels exactly as Kraus maps on a pure-Go density matrix, with no Python or other external dependency. Mid-circuit measurement, reset and classical control (`IF`, `WHILE`, `SWITCH`, `ASSERT`) are exact mixtures over classical outcomes. Limit: 12 qubits by default (a 12-qubit density matrix is 256 MiB), at most 256 classical branches.
 
 ```quell
 NOISE depolarizing 0.01
@@ -584,6 +652,49 @@ Or CLI: `quell simulate file.quell --noise depolarizing=0.01 --noise amplitude_d
 | `readout` | Classical SPAM: flip each measured bit with probability *p* |
 
 Hardware compile targets ignore `NOISE`; it only affects local simulation.
+
+**Scoped and two-qubit noise (0.11.0).** `NOISE <channel> <p> [ON <gate> …] [AT <qubit> …]` applies a channel only after the listed core gates and only on the listed qubits. Channels: `depolarizing`, `amplitude_damping`, `phase_damping`, `bit_flip`, `phase_flip` and `depolarizing2` (one of the 15 non-identity two-qubit Paulis, each with probability p/15, on the first two qubits of multi-qubit gates). Scoped rules run after the unscoped channels, in source order. `ON` takes core gate names (standard-library gates expand into them). `readout` cannot be scoped. The trajectory and density-matrix engines apply the same rules; the density-matrix engine evaluates them exactly.
+
+```quell
+NOISE depolarizing 0.001            // every gate, every qubit
+NOISE depolarizing2 0.01 ON CNOT CZ // two-qubit gates only
+NOISE amplitude_damping 0.02 AT 3   // a weak qubit
+NOISE bit_flip 0.05 ON X AT 0 1
+```
+
+**Classical register (changed in 0.11.0).** The classical register is sized separately from the qubits: it is as wide as the qubit register or as the highest classical bit named by `MEASURE q -> c[k]`, a condition or an annotation, whichever is larger. In 0.10.0 a bit index beyond the last qubit silently added idle qubits; programs that relied on a terminal `MEASURE` overwriting such bits now keep the earlier measured values. Classical results are written with c[0] rightmost.
+
+**QEC annotations (0.11.0).** `DETECTOR c[i] c[j] …` declares a parity of classical bits that is deterministic without noise; `OBSERVABLE_INCLUDE k c[i] …` adds bits to logical observable k (0–63). Both refer to the final classical register and do not change execution. For a Clifford circuit (H, S, SDG, X, Y, Z, CNOT, CZ, SWAP, MEASURE, RESET, and feed-forward `IF c[k] == v` or `IF c[a] == c[b]` whose branches apply Pauli gates without noise) with Pauli or `measure_flip` noise (depolarizing, bit_flip, phase_flip, phase_damping, depolarizing2, scoped or not), the SDK derives the detector error model, samples detection events and decodes them with BP+OSD (`Program.DetectorErrorModel`, `SampleDetectors`, `LogicalErrorRate`; Python `detector_error_model`; JS `qec({source})`). Noise acts as in the trajectory simulator: after each gate on its qubits, not after MEASURE or RESET. Annotations are checked to be deterministic on a stabilizer tableau first. Feed-forward branches may apply any Clifford gate (H, S, SDG, X, Y, Z, CNOT, CZ, SWAP), with noise. `IF c == v` over the whole register is accepted too and handled the same way. When a branch is not a Pauli, noise acts on a conditional gate, or the condition reads the whole register, the way an error spreads depends on each shot's measured outcome, so no fixed detector error model exists: `DetectorErrorModel` and decoding report why, and `SampleDetectors` samples such circuits exactly, with one stabilizer simulation per shot. `LogicalErrorRate` decodes them branch-conditioned: each shot is decoded with BP+OSD against the detector error model of the circuit it actually executed (the branches are read from its own record), with models cached per branch pattern; shots whose executed circuit changes the intended logical value, or has no deterministic reference, are counted as failures and reported separately.
+
+```
+CNOT 0 2
+CNOT 1 2
+MEASURE 2 -> c[0]
+MEASURE 0 -> c[1]
+MEASURE 1 -> c[2]
+DETECTOR c[0] c[1] c[2]
+OBSERVABLE_INCLUDE 0 c[1]
+```
+
+**Measurement errors (0.11.0).** `NOISE measure_flip p [AT <qubit> …]` flips the recorded result of every MEASURE on those qubits with probability p; the qubit still collapses to the true outcome. It affects the classical register (conditions, classical counts, detectors), not the final full-register sample, which `NOISE readout` governs. The density-matrix engine applies it exactly, the trajectory engine samples it, and detector error models include it. Scoping with `ON` is rejected.
+
+**Custom Kraus channels (0.11.0).** `KRAUS name = [[[…], …], [[…], …], …]` declares a channel from its Kraus operators: one to d² matrices, each 2×2 (one qubit) or 4×4 (two qubits, basis index bit₀ + 2·bit₁ for the gate's first and second qubit). Entries use the same complex expressions as `UNITARY`. The operators must satisfy ΣK†K = I to within 1e-4; they are then rescaled to be exactly trace preserving. Apply the channel with the scoped noise syntax, without a probability: `NOISE name [ON <gate> …] [AT <qubit> …]`. A two-qubit channel acts on the first two qubits of multi-qubit gates. The density-matrix engine applies it exactly; the trajectory engine picks operator k with probability ‖Kₖψ‖². Batched trajectories and engines without noise support reject it. The assurance budget charges each application a rigorous trace-distance bound computed from the operators.
+
+```
+KRAUS ad = [[[1, 0], [0, sqrt(0.9)]],
+            [[0, sqrt(0.1)], [0, 0]]]   // amplitude damping, gamma = 0.1
+NOISE ad ON CNOT AT 0
+```
+
+### Local simulation engines
+
+All local engines are pure Go and need no Python packages. Pick one with `quell simulate --engine <name>` or portable `--engine <name>`.
+
+| Engine | Method | Scope |
+|---|---|---|
+| `local-statevector` (default) | State vector; noise as stochastic trajectories | Up to 24 qubits; full language |
+| `density-matrix` | Exact density matrix with Kraus noise | Up to 12 qubits; full language, exact mid-circuit branching |
+| `tensor-network` | Matrix product state (MPS), bond dimension up to 256 | Up to 256 qubits; noiseless unitary circuits with terminal `MEASURE` and observables. Cost grows with entanglement, not qubit count; truncation is reported with a rigorous fidelity lower bound |
 
 ---
 
@@ -723,7 +834,7 @@ quell observe <file>              Exact expectation of an `observable` on the lo
   --observable name | --param name=v | --json
 quell gradient <file>             Central-difference gradient of an expectation over PARAMs
   --observable name | --param name=v | --wrt name | --json
-quell vqe <file>                  Nelder-Mead minimisation of an expectation over PARAMs
+quell vqe <file>                  minimise an expectation over PARAMs (--optimizer nelder-mead|lbfgs|adam|gradient-descent)
   --observable name | --param name=start | --max-iter N | --json
 quell lsp                         Start the language server (LSP over stdio)
 quell pkg add <source> [version]  Add a package to quell.pkg.yml and fetch it
@@ -962,7 +1073,7 @@ Use the QubitLabs simulator for algorithm development. Switch to real hardware o
 - A host `fn` has a return on every reachable path and no recursion. Lowercase `if` is either an expression (required `else`, one value per branch, exact types) or a statement inside `fn`. Only the selected branch is evaluated. A host `fn` body has no loops, assignment, async, provider calls, or I/O. Host `for` and `while` run at top level and never on the QPU. A host function cannot read a `PARAM`. A branch local may shadow an outer local, and may not reuse a `PARAM` name.
 - There is no `async` keyword and no thread, mutex, or lock syntax. Host task calls (`async`, `await`, `all`, `race`, `timeout`, `cancel`) submit through the existing QubitLabs scheduler and are not a second scheduler.
 - Observable expectation is exact on the local statevector only. Provider-native expectation is not claimed, and the statevector stops at the first `MEASURE`.
-- `quell gradient` is a central difference, not the parameter-shift rule. `quell vqe` is Nelder-Mead and can stop at a local minimum.
+- `quell gradient` defaults to a central difference; `--method` also offers parameter-shift, adjoint, reverse-adjoint and SPSA. `quell vqe` defaults to Nelder-Mead; `--optimizer lbfgs`, `adam` or `gradient-descent` use exact gradients (reverse-adjoint when every parameter sits on RX/RY/RZ/CRX/CRY/CRZ, else finite difference). Every optimiser can stop at a local minimum.
 - `WHILE` requires `MAX` between 1 and 256 and cannot nest.
 - `FOR` is parse-time unrolling, not a QPU loop.
 - Optimizer equivalence is exact for unitary circuits and unsupported or weaker once dynamic control or noise is present.
@@ -1021,6 +1132,7 @@ Use the QubitLabs simulator for algorithm development. Switch to real hardware o
 - [x] `quantum fn` kernels, inlined into the existing instruction list — v0.9.0. `gate` stays a macro. `controlled` lowers the reversible subset in v0.10.0 and rejects measurement and reset.
 - [x] Pauli observables and exact local `expectation` — v0.9.0. Not an IR opcode.
 - [x] `quell draw`, `state`, `observe`, `gradient`, `vqe` and a `bit_flip` noise channel — CLI and library only (`quell/analysis`). No syntax, no IR change. Local statevector, exact, ≤ 24 qubits.
+- [x] SDK `observe_batch` (values and Jacobians for many parameter sets, parallel on the CPU) and `kernel` (fidelity quantum kernel), with a PyTorch `QuantumLayer` in the Python SDK — no syntax, no IR change. Exact, noiseless, CPU only. A batch can instead run through CUDA-Q (`engine: "cudaq:<target>"`, targets qpp-cpu, nvidia, nvidia-fp64, nvidia-mgpu, tensornet) with parameter-shift gradients; GPU targets are experimental and have no fallback.
 - [x] String interpolation in `println`, using the same formatter as `format` — v0.9.0.
 - [x] Native noise models (depolarising, amplitude damping) — stochastic local sim + `NOISE` / `--noise`
 - [x] Quantum Digital Twin / multi-provider estimate (`quell estimate` + Cloud Benchmark; educational cost models)

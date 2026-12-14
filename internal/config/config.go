@@ -90,6 +90,12 @@ type GCPConfig struct {
 	Shots     int               `yaml:"shots"`
 	KeyFile   string            `yaml:"key_file"` // path to service account JSON, OR the raw JSON content itself (a hosted caller with no local filesystem per org can pass the key contents directly — see googleAccessToken)
 	Extra     map[string]string `yaml:"extra"`
+	// Qubits optionally names the processor GridQubit ("row_col", e.g. 4_5)
+	// circuit qubit i starts on; SWAPs are still inserted where needed.
+	// Empty (the default) places the circuit automatically from the
+	// processor's device specification. extra "qubits" (comma separated)
+	// is read when this is empty.
+	Qubits []string `yaml:"qubits"`
 	// BaseURL overrides the Google Quantum Engine API base URL. Empty (the
 	// default for every real caller) uses the public endpoint; used by
 	// contract tests to point RunGoogle at an httptest server. (The OAuth2

@@ -15,7 +15,7 @@ func TestBellTranslations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`include "qelib1.inc";`, "h q[0];", "cx q[0], q[1];", "measure q -> c;"} {
+	for _, want := range []string{`include "qelib1.inc";`, "h q[0];", "cx q[0], q[1];", "measure q[1] -> c[1];"} {
 		if !strings.Contains(qasm, want) {
 			t.Fatalf("quantinuum missing %q in %s", want, qasm)
 		}

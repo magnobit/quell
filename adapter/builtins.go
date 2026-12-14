@@ -35,7 +35,8 @@ func (SimulatorAdapter) Run(job *Job) (*Result, error) {
 	if shots <= 0 {
 		shots = 1000
 	}
-	opt := simulate.Options{Shots: shots}
+	// Counts keyed by classical bit, as hardware adapters return them.
+	opt := simulate.Options{Shots: shots, CaptureClassical: true, TerminalSampling: true}
 	if n, ok := job.Noise.(simulate.NoiseModel); ok {
 		opt.Noise = n
 	} else if n, ok := job.Noise.(*simulate.NoiseModel); ok && n != nil {
@@ -45,7 +46,7 @@ func (SimulatorAdapter) Run(job *Job) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	return backends.NewResult("local", "local-statevector", "local simulator", "local", shots, res.Counts), nil
+	return backends.NewResult("local", "local-statevector", "local simulator", "local", shots, res.MeasuredCounts()), nil
 }
 
 // IBMAdapter submits IR → OpenQASM → IBM Quantum.

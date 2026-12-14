@@ -23,3 +23,13 @@ coverage.out
 # OS
 .DS_Store
 Thumbs.db
+
+# Python bytecode
+__pycache__/
+*.pyc
+
+# Local benchmark run outputs (curated evidence is committed explicitly)
+benchmarks/results/
+benchmarks/**/raw-*.json
+benchmarks/**/*.json.gz
+benchmarks/**/*.jsonl.gz

@@ -195,7 +195,7 @@ func TestRunAzure_UploadsInputThenCreatesJob(t *testing.T) {
 	if !f.created["job-"+f.jobID] && !f.createCalled {
 		t.Error("expected a container SAS before the input blob")
 	}
-	if !strings.Contains(f.uploaded, "OPENQASM 2.0;") || !strings.Contains(f.uploaded, "qreg q[2];") || !strings.Contains(f.uploaded, "measure q -> c;") {
+	if !strings.Contains(f.uploaded, "OPENQASM 2.0;") || !strings.Contains(f.uploaded, "qreg q[2];") || !strings.Contains(f.uploaded, "measure q[1] -> c[1];") {
 		t.Errorf("uploaded blob = %q", f.uploaded)
 	}
 	if len(f.jobID) != 36 || got.JobID != f.jobID {

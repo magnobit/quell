@@ -196,7 +196,7 @@ func prepare(ctx context.Context, p *ir.Program, target Target) (Variant, *ir.Pr
 			c.add(Unsupported, "optimizer_binding_required", "", "bind parameters before selecting portable optimization levels")
 			return v, nil, nil
 		}
-		static := p.NoiseDepolarizing+p.NoiseAmplitudeDamping+p.NoisePhaseDamping+p.NoiseBitFlip+p.NoiseReadout == 0 && len(p.Host)+len(p.Funcs) == 0
+		static := !ir.HasNoise(p) && len(p.Host)+len(p.Funcs) == 0
 		terminal := false
 		for _, op := range p.Ops {
 			if op.Kind == ir.OpMEASURE {
@@ -225,11 +225,17 @@ func prepare(ctx context.Context, p *ir.Program, target Target) (Variant, *ir.Pr
 			c.add(RequiresLowering, "optimization_applied", "", "requested optimization level transformed the bound IR")
 		}
 	}
-	if target.SamplingStrategy != "" && target.SamplingStrategy != "auto" {
+	if target.SamplingStrategy == simulate.StrategyBatchedTrajectories {
+		if target.Engine != engine.LocalStatevector || len(target.ClassicalRegisters) > 0 {
+			c.add(Unsupported, "sampling_policy_unsupported", "", "batched trajectories run on local-statevector without classical register views")
+		} else if err := simulate.BatchedEligible(p, simulate.NoiseModel{}); err != nil {
+			c.add(Unsupported, "sampling_policy_unsupported", "", err.Error())
+		}
+	} else if target.SamplingStrategy != "" && target.SamplingStrategy != "auto" {
 		if target.SamplingStrategy != "linear" && target.SamplingStrategy != "cdf" {
 			return v, nil, fmt.Errorf("unknown sampling strategy")
 		}
-		allowed := target.Engine == engine.LocalStatevector && len(target.ClassicalRegisters) == 0 && p.NoiseDepolarizing+p.NoiseAmplitudeDamping+p.NoisePhaseDamping+p.NoiseBitFlip == 0
+		allowed := target.Engine == engine.LocalStatevector && len(target.ClassicalRegisters) == 0 && !ir.HasGateNoise(p)
 		for i, op := range p.Ops {
 			switch op.Kind {
 			case ir.OpRESET, ir.OpIF, ir.OpWHILE, ir.OpSWITCH, ir.OpASSERT:
@@ -324,12 +330,12 @@ func prepare(ctx context.Context, p *ir.Program, target Target) (Variant, *ir.Pr
 		}
 		totalBits := 0
 		for name, bits := range target.ClassicalRegisters {
-			if len(name) == 0 || len(name) > 128 || len(bits) == 0 || len(bits) > max(1, p.NumQubits) {
+			if len(name) == 0 || len(name) > 128 || len(bits) == 0 || len(bits) > p.Clbits() {
 				return Variant{}, nil, fmt.Errorf("invalid classical register %q", name)
 			}
 			seen := map[int]bool{}
 			for _, bit := range bits {
-				if bit < 0 || bit >= max(1, p.NumQubits) || seen[bit] {
+				if bit < 0 || bit >= p.Clbits() || seen[bit] {
 					return Variant{}, nil, fmt.Errorf("invalid classical bit %d in %q", bit, name)
 				}
 				seen[bit] = true
@@ -356,7 +362,7 @@ func prepare(ctx context.Context, p *ir.Program, target Target) (Variant, *ir.Pr
 		}
 		checkOperation(c, adapter, v.Device, op, path, i == len(p.Ops)-1, len(target.ClassicalRegisters) > 0)
 	}
-	noise := p.NoiseDepolarizing != 0 || p.NoiseAmplitudeDamping != 0 || p.NoisePhaseDamping != 0 || p.NoiseBitFlip != 0 || p.NoiseReadout != 0
+	noise := ir.HasNoise(p)
 	if noise && (engineKnown && contract.AdapterStatus == "implemented" && contract.Name != engine.LocalStatevector && contract.Name != engine.DensityMatrix || deviceErr == nil && profile.Topology != "none") {
 		c.add(Unsupported, "noise_unsupported", "", "requested variant cannot preserve source noise")
 	}

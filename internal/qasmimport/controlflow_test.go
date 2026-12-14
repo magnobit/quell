@@ -18,7 +18,7 @@ while (c[0] == 0) {
   h q[0];
   c[0] = measure q[0];
 }
-for i in [0:3] {
+for i in [0:2] {
   h q[i];
 }
 switch (c[0]) {

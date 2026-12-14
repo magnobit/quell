@@ -3,7 +3,6 @@ package portable
 import (
 	"context"
 	"math"
-	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -33,9 +32,6 @@ func TestRH1PortableResetAndRejections(t *testing.T) {
 func TestRH1DensityMatrixResetReference(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if err := exec.CommandContext(ctx, "python", "-B", "-c", "import qiskit").Run(); err != nil {
-		t.Skipf("Qiskit reference unavailable: %v", err)
-	}
 	src := "observable energy = Z(1)\nH 0\nCNOT 0 1\nRESET 0\nH 1\n"
 	r, err := Run(ctx, src, Target{Engine: "density-matrix", Shots: 128, Seed: 42, Observables: []string{"energy"}})
 	if err != nil {

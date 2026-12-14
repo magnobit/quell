@@ -19,7 +19,7 @@ import (
 const (
 	// LanguageVersion is the Quell source language documented in SPEC.md.
 	// It is not the CLI version in cmd/quell/root.go and not the IR schema.
-	LanguageVersion  = "0.10.0"
+	LanguageVersion  = "0.11.0"
 	IRVersion        = ir.CanonicalVersion
 	CompilerVersion  = "quell-compiler-v1"
 	OptimizerVersion = "quell-optimizer-v1"
@@ -177,4 +177,12 @@ func stringsEqualFold(a, b string) bool {
 		}
 	}
 	return true
+}
+
+// LanguageCompatible reports whether source, manifests and plans written for
+// language version v are accepted. 0.11.0 only adds syntax (MEASURE ALL,
+// register broadcast and slices, angle expressions, gate angle parameters,
+// standard-library gates), so 0.10.0 inputs keep working unchanged.
+func LanguageCompatible(v string) bool {
+	return v == LanguageVersion || v == "0.10.0"
 }

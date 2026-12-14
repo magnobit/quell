@@ -70,7 +70,7 @@ func QuantinuumOpenQASM(openQASM string) (string, error) {
 		return "", err
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "OPENQASM 2.0;\ninclude \"qelib1.inc\";\nqreg q[%d];\ncreg c[%d];\n", c.Qubits, c.Qubits)
+	fmt.Fprintf(&b, "OPENQASM 2.0;\ninclude \"qelib1.inc\";\nqreg q[%d];\ncreg c[%d];\n", c.Qubits, c.Width())
 	for _, g := range c.Gates {
 		line, err := qasm2(g)
 		if err != nil {
@@ -79,13 +79,22 @@ func QuantinuumOpenQASM(openQASM string) (string, error) {
 		b.WriteString(line)
 		b.WriteByte('\n')
 	}
-	b.WriteString("measure q -> c;\n")
+	if c.Dynamic { // H-series measure and reset mid-circuit: keep the order
+		return b.String(), nil
+	}
+	for _, m := range c.Measurements() {
+		fmt.Fprintf(&b, "measure q[%d] -> c[%d];\n", m.Qubit, m.Cbit)
+	}
 	return b.String(), nil
 }
 
 func qasm2(g Gate) (string, error) {
 	q := func(i int) string { return fmt.Sprintf("q[%d]", g.Qubits[i]) }
 	switch g.Name {
+	case "measure":
+		return fmt.Sprintf("measure %s -> c[%d];", q(0), g.Cbit), nil
+	case "reset":
+		return fmt.Sprintf("reset %s;", q(0)), nil
 	case "h", "x", "y", "z", "s", "t", "sdg", "tdg":
 		return fmt.Sprintf("%s %s;", g.Name, q(0)), nil
 	case "sx":
@@ -139,7 +148,7 @@ func RigettiQuil(openQASM string) (string, error) {
 		return "", err
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "DECLARE ro BIT[%d]\n", c.Qubits)
+	fmt.Fprintf(&b, "DECLARE ro BIT[%d]\n", c.Width())
 	for _, g := range c.Gates {
 		line, err := quil(g)
 		if err != nil {
@@ -148,14 +157,21 @@ func RigettiQuil(openQASM string) (string, error) {
 		b.WriteString(line)
 		b.WriteByte('\n')
 	}
-	for i := 0; i < c.Qubits; i++ {
-		fmt.Fprintf(&b, "MEASURE %d ro[%d]\n", i, i)
+	if c.Dynamic { // Quil MEASURE writes ro as it runs; RESET is active reset
+		return b.String(), nil
+	}
+	for _, m := range c.Measurements() {
+		fmt.Fprintf(&b, "MEASURE %d ro[%d]\n", m.Qubit, m.Cbit)
 	}
 	return b.String(), nil
 }
 
 func quil(g Gate) (string, error) {
 	switch g.Name {
+	case "measure":
+		return fmt.Sprintf("MEASURE %d ro[%d]", g.Qubits[0], g.Cbit), nil
+	case "reset":
+		return fmt.Sprintf("RESET %d", g.Qubits[0]), nil
 	case "h", "x", "y", "z", "s", "t":
 		return fmt.Sprintf("%s %d", strings.ToUpper(g.Name), g.Qubits[0]), nil
 	case "sdg":
@@ -196,6 +212,9 @@ func quil(g Gate) (string, error) {
 func PasqalPulser(openQASM string) ([]byte, error) {
 	c, err := ParseOpenQASM(openQASM)
 	if err != nil {
+		return nil, err
+	}
+	if err := c.RequireStatic("Pasqal"); err != nil {
 		return nil, err
 	}
 	seq, err := pulserSequence(c)

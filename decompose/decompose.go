@@ -85,12 +85,13 @@ func RZX(theta string, a, b int) Result {
 	}
 }
 
-// ECR ≈ RZX(π/4) then X on control (IBM ECR approx for conversion).
+// ECR = RZX(π/4) · X(a) · RZX(-π/4), Qiskit's own definition. Exact; the
+// earlier form dropped the second RZX and was a different gate.
 func ECR(a, b int) Result {
-	r := RZX("PI/4", a, b)
-	r.Note = "decomposed from ECR (approx RZX(π/4)+X)"
-	r.Lines = append(r.Lines, "X "+q(a))
-	return r
+	lines := append([]string{}, RZX("PI/4", a, b).Lines...)
+	lines = append(lines, "X "+q(a))
+	lines = append(lines, RZX("-PI/4", a, b).Lines...)
+	return Result{Note: "decomposed from ECR", Lines: lines}
 }
 
 // CY: S† on target, CNOT, S on target.
@@ -105,20 +106,24 @@ func CY(a, b int) Result {
 	}
 }
 
-// CH: practical stand-in CRY(π/2).
+// CH = RY(π/4)·CZ·RY(-π/4) on the target. H is the Z reflection rotated by
+// π/4 about Y, so this is exact. The earlier CRY(π/2) stand-in was not CH.
 func CH(a, b int) Result {
 	return Result{
-		Note:  "decomposed from CH (as CRY PI/2)",
-		Lines: []string{"CRY PI/2 " + q(a) + " " + q(b)},
+		Note: "decomposed from CH",
+		Lines: []string{
+			"RY -PI/4 " + q(b),
+			"CZ " + q(a) + " " + q(b),
+			"RY PI/4 " + q(b),
+		},
 	}
 }
 
-// SXDG: conjugate of SX ≈ RZ(-π/2) SX RZ(π/2) or simply comment+RX(-PI/2) partial;
-// Quell has no SXDG — use SDG-like via RX: RX -PI/2 is not SX†.
-// SX = √X; SX† = SX · X · SX or RZ(π/2)·SX·RZ(-π/2) — use RX -PI/2 as educational approx note.
+// SXDG: SX† = RX(-π/2) up to a global phase (SX = e^{iπ/4}·RX(π/2)), so this is
+// exact for any uncontrolled use.
 func SXDG(qubit int) Result {
 	return Result{
-		Note:  "decomposed from SXDG (approx RX -PI/2)",
+		Note:  "decomposed from SXDG (RX -PI/2, equal up to global phase)",
 		Lines: []string{"RX -PI/2 " + q(qubit)},
 	}
 }

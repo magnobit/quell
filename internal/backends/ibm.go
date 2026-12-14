@@ -92,7 +92,7 @@ func RunIBM(cfg *config.IBMConfig, qasm3 string, numQubits int) (*RunResult, err
 	if err != nil {
 		return nil, fmt.Errorf("ibm: backend configuration: %w", err)
 	}
-	isa, err := toIBMISA(qasm3, target)
+	isa, err := toIBMISARouted(qasm3, target)
 	if err != nil {
 		return nil, &ProviderError{Provider: "ibm", Class: ClassInvalidRequest, Message: "circuit cannot run on " + cfg.Device + ": " + err.Error()}
 	}

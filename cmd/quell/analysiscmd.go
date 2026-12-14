@@ -233,17 +233,23 @@ The printed method is the rule that ran.`,
 
 func newVQECmd() *cobra.Command {
 	var paramFlags []string
-	var observable string
+	var observable, optimizer, gradient string
 	var maxIter, maxEvaluations int
+	var learningRate float64
 	var asJSON bool
 	cmd := &cobra.Command{
 		Use:   "vqe <file.quell>",
-		Short: "Minimise an observable over the circuit's PARAMs (local, exact, Nelder-Mead)",
-		Long: `Runs a classical Nelder-Mead loop around the exact local expectation
-to minimise <O> over every PARAM. --param sets the starting point; any PARAM
+		Short: "Minimise an observable over the circuit's PARAMs (local, exact)",
+		Long: `Runs a classical optimiser around the exact local expectation to
+minimise <O> over every PARAM. --param sets the starting point; any PARAM
 not given starts at 0.1 radians. The result is a local-statevector
-optimisation, not a provider run. It may reach a local minimum.`,
-		Example: "  quell vqe h2_ansatz.quell\n  quell vqe ansatz.quell --observable h --param theta=0.5 --max-iter 800",
+optimisation, not a provider run. It may reach a local minimum.
+
+--optimizer nelder-mead (default) needs no gradient.
+--optimizer lbfgs, adam and gradient-descent use exact gradients:
+--gradient auto picks reverse-adjoint (one sweep for all parameters) when
+every parameter sits on RX/RY/RZ/CRX/CRY/CRZ, else finite difference.`,
+		Example: "  quell vqe h2_ansatz.quell\n  quell vqe ansatz.quell --optimizer lbfgs\n  quell vqe ansatz.quell --observable h --param theta=0.5 --max-iter 800",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			m, err := loadAnalysis(args[0])
@@ -258,7 +264,7 @@ optimisation, not a provider run. It may reach a local minimum.`,
 			if err != nil {
 				return err
 			}
-			res, err := m.MinimizeContext(cmd.Context(), name, start, analysis.MinOptions{MaxIter: maxIter, MaxEvaluations: maxEvaluations})
+			res, err := m.MinimizeContext(cmd.Context(), name, start, analysis.MinOptions{MaxIter: maxIter, MaxEvaluations: maxEvaluations, Optimizer: optimizer, Gradient: gradient, LearningRate: learningRate})
 			if err != nil {
 				return err
 			}
@@ -279,7 +285,10 @@ optimisation, not a provider run. It may reach a local minimum.`,
 	cmd.Flags().StringArrayVar(&paramFlags, "param", nil, "starting value: --param theta=0.5 (repeatable)")
 	cmd.Flags().StringVar(&observable, "observable", "", "observable name (default: the only one declared)")
 	cmd.Flags().IntVar(&maxEvaluations, "max-evaluations", 0, "objective evaluation limit (0 uses iteration limit only)")
-	cmd.Flags().IntVar(&maxIter, "max-iter", 400, "Nelder-Mead iteration cap")
+	cmd.Flags().IntVar(&maxIter, "max-iter", 400, "iteration cap")
+	cmd.Flags().StringVar(&optimizer, "optimizer", analysis.OptimizerNelderMead, "nelder-mead, lbfgs, adam or gradient-descent")
+	cmd.Flags().StringVar(&gradient, "gradient", "auto", "gradient rule for gradient-based optimizers: auto, finite-difference, parameter-shift, adjoint or reverse-adjoint")
+	cmd.Flags().Float64Var(&learningRate, "learning-rate", 0, "step size for adam (default 0.05) and gradient-descent (default 0.1)")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print machine-readable JSON")
 	return cmd
 }

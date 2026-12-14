@@ -10,7 +10,9 @@ import (
 	"errors"
 	"fmt"
 	"github.com/magnobit/quell/internal/processio"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -139,7 +141,18 @@ func RunContext(ctx context.Context, src string, shots int) (map[string]int, err
 			return nil, fmt.Errorf("python is not installed")
 		}
 	}
-	cmd := exec.CommandContext(ctx, py, "-I", "-B", "-c", script)
+	// @cudaq.kernel reads the kernel's source with inspect, which needs a file.
+	dir, err := os.MkdirTemp("", "quell-cudaq-run-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	path := filepath.Join(dir, "run.py")
+	if err := os.WriteFile(path, []byte(script), 0600); err != nil {
+		return nil, err
+	}
+	cmd := exec.CommandContext(ctx, py, "-I", "-B", path)
+	cmd.Dir = dir
 	cmd.WaitDelay = time.Second
 	out, stderr, err := processio.Capture(cmd, cancel)
 	if errors.Is(err, processio.ErrOutputLimit) {

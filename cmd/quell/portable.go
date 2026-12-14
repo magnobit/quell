@@ -43,7 +43,7 @@ func newPortableCmd() *cobra.Command {
 		cmd.Flags().StringVar(&target.Device, "device", "local-statevector", "Device profile")
 		cmd.Flags().StringVar(&target.Router, "router", "shortest", "Routing strategy (shortest, lookahead, sabre)")
 		cmd.Flags().StringVar(&target.OptimizationLevel, "optimization-level", "", "Optional bound-IR optimization level O0..O3 (static/noiseless)")
-		cmd.Flags().StringVar(&target.SamplingStrategy, "sampling-strategy", "", "Local statevector sampler: auto, linear, cdf")
+		cmd.Flags().StringVar(&target.SamplingStrategy, "sampling-strategy", "", "Local statevector sampler: auto, linear, cdf, or batched-trajectories (Pauli noise, terminal measurement)")
 		cmd.Flags().StringVar(&classicalJSON, "classical-registers", "", "JSON object of named c[i] register views (least significant bit first)")
 		cmd.Flags().StringVar(&parameterJSON, "parameters", "", "JSON object of static parameter bindings")
 		cmd.Flags().StringArrayVar(&target.Observables, "observable", nil, "Declared observable to evaluate (repeatable)")

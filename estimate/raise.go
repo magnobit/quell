@@ -33,6 +33,16 @@ func ToQuell(p *ir.Program) string {
 	if p.NoiseReadout > 0 {
 		fmt.Fprintf(&b, "NOISE readout %g\n", p.NoiseReadout)
 	}
+	declared := map[string]bool{}
+	for _, r := range p.NoiseRules {
+		if d := r.KrausDecl(); d != "" && !declared[r.Name] {
+			declared[r.Name] = true
+			b.WriteString(d + "\n")
+		}
+	}
+	for _, r := range p.NoiseRules {
+		b.WriteString(r.String() + "\n")
+	}
 	for _, op := range p.Ops {
 		b.WriteString(formatOp(op))
 		b.WriteByte('\n')
@@ -51,7 +61,7 @@ func formatOp(op ir.Op) string {
 	parts := []string{string(op.Kind)}
 	for i, a := range op.Args {
 		if i < len(op.ArgNames) && op.ArgNames[i] != "" {
-			parts = append(parts, op.ArgNames[i])
+			parts = append(parts, op.ArgLabel(i))
 		} else {
 			parts = append(parts, fmt.Sprintf("%g", a))
 		}

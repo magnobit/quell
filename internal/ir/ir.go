@@ -9,8 +9,10 @@ package ir
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
+	"github.com/magnobit/quell/internal/angleexpr"
 	"github.com/magnobit/quell/internal/host"
 	"github.com/magnobit/quell/internal/parser"
 )
@@ -61,6 +63,10 @@ type Op struct {
 	Qubits   []int
 	Args     []float64
 	ArgNames []string // parallel to Args; non-empty = unbound symbolic param
+	// ArgScale and ArgShift (parallel to Args, or nil) make a symbolic angle
+	// scale*param + shift. Bind applies them; gradients use the scale.
+	ArgScale []float64
+	ArgShift []float64
 	// IF / WHILE / ASSERT classical condition:
 	// CondRightBit < 0: c[CondCbit]==CondEq (CondCbit < 0 means int(c)==CondEq).
 	// CondRightBit >= 0: c[CondCbit]==c[CondRightBit].
@@ -105,16 +111,25 @@ type HostFunc struct {
 // Program is the backend-independent representation of a compiled circuit.
 type Program struct {
 	NumQubits int
-	Ops       []Op
-	Params    []string
-	Host      []HostLocal
-	Funcs     []HostFunc
+	// NumClbits is the classical register width (0 means NumQubits); see
+	// Clbits.
+	NumClbits int
+	// Detectors and LogicalObservables are QEC annotations (classical bit
+	// parities); see parser.Circuit.
+	Detectors          [][]int
+	LogicalObservables [][]int
+	Ops                []Op
+	Params             []string
+	Host               []HostLocal
+	Funcs              []HostFunc
 	// Stochastic noise for local simulation (ignored by hardware compile targets).
 	NoiseDepolarizing     float64
 	NoiseAmplitudeDamping float64
 	NoisePhaseDamping     float64
 	NoiseBitFlip          float64
 	NoiseReadout          float64
+	// NoiseRules are scoped local-simulation channels (see parser.NoiseRule).
+	NoiseRules []NoiseRule
 }
 
 // Lower converts a parsed Circuit into an IR Program.
@@ -145,6 +160,9 @@ func Lower(c *parser.Circuit) *Program {
 	}
 	return &Program{
 		NumQubits:             nq,
+		NumClbits:             max(nq, c.NumClbits),
+		Detectors:             copyBitLists(c.Detectors),
+		LogicalObservables:    copyBitLists(c.LogicalObservables),
 		Ops:                   ops,
 		Params:                params,
 		Host:                  hostLocals,
@@ -154,6 +172,7 @@ func Lower(c *parser.Circuit) *Program {
 		NoisePhaseDamping:     c.NoisePhaseDamping,
 		NoiseBitFlip:          c.NoiseBitFlip,
 		NoiseReadout:          c.NoiseReadout,
+		NoiseRules:            append([]NoiseRule(nil), c.NoiseRules...),
 	}
 }
 
@@ -163,6 +182,8 @@ func lowerInst(inst parser.Instruction) Op {
 		Qubits:       append([]int(nil), inst.Qubits...),
 		Args:         append([]float64(nil), inst.Args...),
 		ArgNames:     append([]string(nil), inst.ArgNames...),
+		ArgScale:     append([]float64(nil), inst.ArgScale...),
+		ArgShift:     append([]float64(nil), inst.ArgShift...),
 		CondCbit:     inst.CondCbit,
 		CondEq:       inst.CondEq,
 		CondRightBit: inst.CondRightBit,
@@ -196,10 +217,12 @@ func UnboundParams(p *Program) []string {
 	var walk func([]Op)
 	walk = func(ops []Op) {
 		for _, op := range ops {
-			for _, name := range op.ArgNames {
-				if name != "" && !seen[name] {
-					seen[name] = true
-					out = append(out, name)
+			for _, expr := range op.ArgNames {
+				for _, name := range ArgParamNames(expr) {
+					if !seen[name] {
+						seen[name] = true
+						out = append(out, name)
+					}
 				}
 			}
 			if op.Body != nil {
@@ -220,6 +243,32 @@ func UnboundParams(p *Program) []string {
 	return out
 }
 
+// ArgParamNames returns the parameter names an ArgNames entry depends on.
+// An entry is either a bare PARAM name ("theta") or an angle expression over
+// PARAM names ("theta/2", "-(gamma*0.5)"). Empty means a concrete angle.
+func ArgParamNames(expr string) []string {
+	if expr == "" {
+		return nil
+	}
+	if names, ok := angleexpr.Idents(expr); ok && len(names) > 0 {
+		return names
+	}
+	return []string{expr}
+}
+
+// lookupParam finds a bound value by exact name, then case-insensitively.
+func lookupParam(values map[string]float64, name string) (float64, bool) {
+	if v, ok := values[name]; ok {
+		return v, true
+	}
+	for k, v := range values {
+		if strings.EqualFold(k, name) {
+			return v, true
+		}
+	}
+	return 0, false
+}
+
 // Bind substitutes symbolic angle parameters with concrete floats.
 // Returns a deep copy with ArgNames cleared. Errors if any name is missing.
 func Bind(p *Program, values map[string]float64) (*Program, error) {
@@ -228,6 +277,9 @@ func Bind(p *Program, values map[string]float64) (*Program, error) {
 	}
 	out := &Program{
 		NumQubits:             p.NumQubits,
+		NumClbits:             p.NumClbits,
+		Detectors:             copyBitLists(p.Detectors),
+		LogicalObservables:    copyBitLists(p.LogicalObservables),
 		Params:                nil,
 		Host:                  append([]HostLocal(nil), p.Host...),
 		Funcs:                 append([]HostFunc(nil), p.Funcs...),
@@ -236,6 +288,7 @@ func Bind(p *Program, values map[string]float64) (*Program, error) {
 		NoisePhaseDamping:     p.NoisePhaseDamping,
 		NoiseBitFlip:          p.NoiseBitFlip,
 		NoiseReadout:          p.NoiseReadout,
+		NoiseRules:            append([]NoiseRule(nil), p.NoiseRules...),
 	}
 	ops, err := bindOps(p.Ops, values)
 	if err != nil {
@@ -257,26 +310,30 @@ func bindOps(ops []Op, values map[string]float64) ([]Op, error) {
 				if name == "" {
 					continue
 				}
-				v, ok := values[name]
-				if !ok {
-					// also try case-insensitive
-					for k, fv := range values {
-						if strings.EqualFold(k, name) {
-							v, ok = fv, true
-							break
-						}
+				var missing string
+				v, ok := angleexpr.EvalVars(name, func(ident string) (float64, bool) {
+					if fv, ok := lookupParam(values, ident); ok {
+						return fv, true
 					}
-				}
+					if missing == "" {
+						missing = ident
+					}
+					return 0, false
+				})
 				if !ok {
-					return nil, fmt.Errorf("ir: unbound parameter %q — pass --param %s=<radians>", name, name)
+					if missing == "" {
+						return nil, fmt.Errorf("ir: cannot evaluate angle expression %q", name)
+					}
+					return nil, fmt.Errorf("ir: unbound parameter %q — pass --param %s=<radians>", missing, missing)
 				}
 				if j >= len(cp.Args) {
 					cp.Args = append(cp.Args, 0)
 				}
-				cp.Args[j] = v
+				cp.Args[j] = op.ArgScaleAt(j)*v + op.ArgShiftAt(j)
 				names[j] = ""
 			}
 			cp.ArgNames = nil
+			cp.ArgScale, cp.ArgShift = nil, nil
 		}
 		if op.Body != nil {
 			bodyOps, err := bindOps([]Op{*op.Body}, values)
@@ -323,4 +380,99 @@ func bindOps(ops []Op, values map[string]float64) ([]Op, error) {
 // NeedsBind reports whether the program still has symbolic angles.
 func NeedsBind(p *Program) bool {
 	return len(UnboundParams(p)) > 0
+}
+
+// ArgScaleAt is the multiplier of argument j's parameter (1 when plain).
+func (op Op) ArgScaleAt(j int) float64 {
+	if j < len(op.ArgScale) {
+		return op.ArgScale[j]
+	}
+	return 1
+}
+
+// ArgShiftAt is the constant added to argument j's scaled parameter.
+func (op Op) ArgShiftAt(j int) float64 {
+	if j < len(op.ArgShift) {
+		return op.ArgShift[j]
+	}
+	return 0
+}
+
+// ArgLabel renders argument j: a number, a parameter name, or an
+// expression such as 0.5*theta+0.785398.
+func (op Op) ArgLabel(j int) string {
+	if j >= len(op.ArgNames) || op.ArgNames[j] == "" {
+		if j < len(op.Args) {
+			return strconv.FormatFloat(op.Args[j], 'g', 6, 64)
+		}
+		return "?"
+	}
+	name, k, b := op.ArgNames[j], op.ArgScaleAt(j), op.ArgShiftAt(j)
+	if !IsPlainParam(name) && (k != 1 || b != 0) {
+		name = "(" + name + ")" // a general expression keeps its own precedence
+	}
+	out := name
+	switch k {
+	case 1:
+	case -1:
+		out = "-" + name
+	default:
+		out = strconv.FormatFloat(k, 'g', 6, 64) + "*" + name
+	}
+	if b > 0 {
+		out += "+" + strconv.FormatFloat(b, 'g', 6, 64)
+	} else if b < 0 {
+		out += strconv.FormatFloat(b, 'g', 6, 64)
+	}
+	return out
+}
+
+// NoiseRule is a scoped local-simulation noise channel.
+type NoiseRule = parser.NoiseRule
+
+// Clbits is the classical register width.
+func (p *Program) Clbits() int { return p.ClassicalWidth() }
+
+func copyBitLists(in [][]int) [][]int {
+	if in == nil {
+		return nil
+	}
+	out := make([][]int, len(in))
+	for i, l := range in {
+		out[i] = append([]int(nil), l...)
+	}
+	return out
+}
+
+// MeasureFlipChannel is the Channel of a measurement-error rule.
+const MeasureFlipChannel = parser.MeasureFlipChannel
+
+// KrausChannel is the Channel of a user-declared KRAUS rule.
+const KrausChannel = parser.KrausChannel
+
+// HasGateNoise reports whether any channel acts after gates (unscoped
+// NOISE fields or scoped rules).
+func HasGateNoise(p *Program) bool {
+	return p.NoiseDepolarizing != 0 || p.NoiseAmplitudeDamping != 0 || p.NoisePhaseDamping != 0 || p.NoiseBitFlip != 0 || len(p.NoiseRules) > 0
+}
+
+// HasNoise reports whether the program has any local-simulation noise,
+// readout error included.
+func HasNoise(p *Program) bool { return HasGateNoise(p) || p.NoiseReadout != 0 }
+
+// IsPlainParam reports whether an ArgNames entry is a bare PARAM name rather
+// than a general angle expression such as theta*gamma. Consumers that need
+// d(angle)/d(param) = ArgScale (gradients, CUDA-Q observe slots) accept only
+// plain names.
+func IsPlainParam(name string) bool {
+	if name == "" {
+		return false
+	}
+	for i, r := range name {
+		if r == '_' || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (i > 0 && r >= '0' && r <= '9') {
+			continue
+		}
+		return false
+	}
+	return true
 }

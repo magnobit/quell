@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/magnobit/quell/internal/config"
-	"github.com/magnobit/quell/simulate"
 )
 
 // RunNVIDIA executes a Quell circuit (passed as OpenQASM 3 or raw Quell —
@@ -53,11 +52,11 @@ func RunNVIDIA(cfg *config.NVIDIAConfig, qasm3 string) (*RunResult, error) {
 	if src == "" {
 		return nil, fmt.Errorf("nvidia: CUDA-Q not available and no quell_source for local fallback — install cuda-quantum or pass Extra quell_source")
 	}
-	res, err := simulate.Run(src, shots)
+	counts, err := localMeasuredCounts(src, shots)
 	if err != nil {
 		return nil, fmt.Errorf("nvidia: local fallback: %w", err)
 	}
-	return NewFallback("nvidia", "local-statevector", "NVIDIA / local-statevector-fallback", "nvidia-local-fallback", shots, res.Counts), nil
+	return NewFallback("nvidia", "local-statevector", "NVIDIA / local-statevector-fallback", "nvidia-local-fallback", shots, counts), nil
 }
 
 func tryCUDAQ(qasm3 string, shots int, device string) (map[string]int, error) {

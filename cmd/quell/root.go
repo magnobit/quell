@@ -62,6 +62,7 @@ func newRootCmd() *cobra.Command {
 	root.AddCommand(newPortableCmd())
 	root.AddCommand(newAssuranceCmd())
 	root.AddCommand(newInteropCmd())
+	root.AddCommand(newInteropVerifyCmd())
 	root.AddCommand(newSDKCmd())
 	root.AddCommand(newQECCmd())
 	root.AddCommand(newVersionCmd())

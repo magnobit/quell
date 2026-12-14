@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/magnobit/quell/decompose"
+	"github.com/magnobit/quell/internal/parser"
 )
 
 var (
@@ -25,9 +26,12 @@ var (
 	cregOneRe       = regexp.MustCompile(`(?i)^creg\s+(\w+)\s*;?\s*$`)
 	bitArrayRe      = regexp.MustCompile(`(?i)^bit\s*\[\s*(\d+)\s*\]\s+(\w+)\s*;?\s*$`)
 	bitOneRe        = regexp.MustCompile(`(?i)^bit\s+(\w+)\s*;?\s*$`)
-	gateCallRe      = regexp.MustCompile(`(?i)^([a-z][a-z0-9_]*)\s*(?:\(([^)]*)\))?\s+(.+?)\s*;?\s*$`)
 	qRefRe          = regexp.MustCompile(`(?i)(\w+)\s*\[\s*(\d+)\s*\]|(\w+)`)
-	measureRe       = regexp.MustCompile(`(?i)^measure\s+(.+?)\s*(?:->\s*.+)?\s*;?\s*$`)
+	measureRe       = regexp.MustCompile(`(?i)^measure\s+(.+?)\s*(?:->\s*(.+?))?\s*;?\s*$`)
+	identRe         = regexp.MustCompile(`\b[A-Za-z_]\w*\b`)
+	intDeclRe       = regexp.MustCompile(`^(?:const\s+)?u?int(?:\s*\[\s*\d+\s*\])?\s+(\w+)\s*(?:=\s*(.+?))?\s*;?\s*$`)
+	intAssignRe     = regexp.MustCompile(`^(\w+)\s*=\s*(.+?)\s*;?\s*$`)
+	clbitRefRe      = regexp.MustCompile(`^(\w+)\s*(?:\[\s*(\d+)\s*\])?$`)
 	measureAssignRe = regexp.MustCompile(`(?i)^(\w+(?:\s*\[\s*\d+\s*\])?)\s*=\s*measure\s+(.+?)\s*;?\s*$`)
 	// if (c[i] == v) body   |  if(c == v) body   |  optional { } / else
 	ifHeadRe    = regexp.MustCompile(`(?i)^if\s*\(\s*(.+?)\s*\)\s*(.*)$`)
@@ -35,7 +39,8 @@ var (
 	gateDefRe   = regexp.MustCompile(`(?i)^gate\s+`)
 	whileHeadRe = regexp.MustCompile(`(?i)^while\s*\(\s*(.+?)\s*\)\s*(.*)$`)
 	// OpenQASM 3: for i in [0:4] { … }  (end exclusive in some dialects — we treat as inclusive lo..hi-1 if hi>lo, else lo..hi)
-	forHeadRe    = regexp.MustCompile(`(?i)^for\s+(?:uint\s+)?(\w+)\s+in\s*\[\s*(\d+)\s*:\s*(\d+)\s*\]\s*(.*)$`)
+	inputAngleRe = regexp.MustCompile(`(?i)^input\s+(?:float|angle)(?:\s*\[\s*\d+\s*\])?\s+([A-Za-z_]\w*)\s*;?\s*$`)
+	forHeadRe    = regexp.MustCompile(`(?i)^for\s+(?:u?int(?:\s*\[\s*\d+\s*\])?\s+)?(\w+)\s+in\s*\[\s*(\d+)\s*:\s*(\d+)\s*\]\s*(.*)$`)
 	switchHeadRe = regexp.MustCompile(`(?i)^switch\s*\(\s*(.+?)\s*\)\s*(.*)$`)
 )
 
@@ -71,8 +76,10 @@ func convert(src string, addDefaultMeasurement bool) (Result, error) {
 		warnings = append(warnings, fmt.Sprintf("line %d: %s", lineNum, msg))
 	}
 
-	regs := map[string]int{}  // register name → size (1 for scalar qubit)
-	cregs := map[string]int{} // classical register name → size
+	regs := map[string]int{}     // register name → size (1 for scalar qubit)
+	cregs := map[string]int{}    // classical register name → size
+	cregBase := map[string]int{} // classical register name → first global bit
+	nextClbit := 0
 	nextIdx := 0
 	qubitIndex := map[string]int{} // "q[0]" or "q0" → quell index
 	sawGate := false
@@ -91,21 +98,68 @@ func convert(src string, addDefaultMeasurement bool) (Result, error) {
 			qubitIndex[name] = qubitIndex[fmt.Sprintf("%s[0]", name)]
 		}
 	}
+	// Classical bits are numbered across registers in declaration order, as
+	// Qiskit does, so a result key matches the source program's bit layout.
 	registerCreg := func(name string, n int) {
 		if n < 1 {
 			n = 1
 		}
 		cregs[name] = n
+		cregBase[name] = nextClbit
+		nextClbit += n
 	}
-
+	// resolveClbits maps "c" or "c[i]" to global classical bit indices.
+	resolveClbits := func(expr string) ([]int, bool) {
+		expr = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(expr), ";"))
+		m := clbitRefRe.FindStringSubmatch(expr)
+		if m == nil {
+			return nil, false
+		}
+		size, ok := cregs[m[1]]
+		if !ok {
+			return nil, false
+		}
+		if m[2] == "" {
+			out := make([]int, size)
+			for k := range out {
+				out[k] = cregBase[m[1]] + k
+			}
+			return out, true
+		}
+		k, _ := strconv.Atoi(m[2])
+		if k >= size {
+			return nil, false
+		}
+		return []int{cregBase[m[1]] + k}, true
+	}
 	// Pending else after a binary if (c[i]==0|1): invert condition for else body.
 	type elseCtx struct {
 		cbit, eq int
+		cond     *condExpr // set for a multi-bit condition; cbit/eq unused then
 		armed    bool
 	}
 	var pendingElse elseCtx
 
-	emitIFBodies := func(lineNum, cbit, eq int, bodies []string, forElse bool) {
+	// Classical int variables (Qiskit's switch_dummy = c;). A value is only
+	// substituted while no measurement has happened since the assignment,
+	// so it still equals the expression it was assigned from.
+	type intAssign struct {
+		expr string
+		seq  int
+	}
+	intVars := map[string]bool{}
+	intVals := map[string]intAssign{}
+	measureSeq := 0
+	substInts := func(cond string) string {
+		return identRe.ReplaceAllStringFunc(cond, func(id string) string {
+			if v, ok := intVals[id]; ok && intVars[id] && v.seq == measureSeq {
+				return "(" + v.expr + ")"
+			}
+			return id
+		})
+	}
+
+	mapIFBodies := func(lineNum int, bodies []string, forElse bool) []string {
 		label := "if"
 		if forElse {
 			label = "else"
@@ -116,7 +170,7 @@ func convert(src string, addDefaultMeasurement bool) (Result, error) {
 			if bodyLine == "" {
 				continue
 			}
-			gm := gateCallRe.FindStringSubmatch(bodyLine)
+			gm := matchGateCall(bodyLine)
 			if gm == nil {
 				warn(lineNum, "unsupported "+label+" body (need a single gate per statement): "+bodyLine)
 				out.WriteString("// unsupported " + label + ": " + bodyLine + "\n")
@@ -145,7 +199,24 @@ func convert(src string, addDefaultMeasurement bool) (Result, error) {
 				quellGates = append(quellGates, part)
 			}
 		}
+		return quellGates
+	}
+	emitIFBodies := func(lineNum, cbit, eq int, bodies []string, forElse bool) {
+		quellGates := mapIFBodies(lineNum, bodies, forElse)
 		if len(quellGates) == 0 {
+			return
+		}
+		if cbit < 0 { // whole classical register: braced IF, then ELSE block
+			if forElse {
+				out.WriteString("ELSE {\n")
+			} else {
+				fmt.Fprintf(&out, "IF c == %d {\n", eq)
+			}
+			for _, g := range quellGates {
+				fmt.Fprintf(&out, "  %s\n", g)
+			}
+			out.WriteString("}\n")
+			sawGate = true
 			return
 		}
 		if len(quellGates) == 1 {
@@ -159,51 +230,31 @@ func convert(src string, addDefaultMeasurement bool) (Result, error) {
 		}
 		sawGate = true
 	}
+	// emitCondBodies lowers a multi-bit condition into nested single-bit IFs.
+	emitCondBodies := func(lineNum int, cond *condExpr, bodies []string, forElse bool) {
+		quellGates := mapIFBodies(lineNum, bodies, forElse)
+		if len(quellGates) == 0 {
+			return
+		}
+		cond.emitTree(&out, quellGates)
+		sawGate = true
+	}
 
+	// parseCond accepts a condition only when it is exactly one bit test
+	// c[k]==v. Anything wider (c==2 on a 2-bit register, c[0] && c[1]) is
+	// refused here; if-statements lower those through emitCondBodies.
 	parseCond := func(cond string) (cbit, eq int, ok bool, msg string) {
-		cond = strings.TrimSpace(cond)
-		// c[i] == v
-		if m := regexp.MustCompile(`(?i)^(\w+)\s*\[\s*(\d+)\s*\]\s*==\s*(\d+)$`).FindStringSubmatch(cond); m != nil {
-			cbit, _ = strconv.Atoi(m[2])
-			eq, _ = strconv.Atoi(m[3])
-			return cbit, eq, true, ""
+		ce, err := parseCondition(cond, cregs, cregBase)
+		if err != nil {
+			return 0, 0, false, "unsupported condition " + strings.TrimSpace(cond) + ": " + err.Error()
 		}
-		// c == v  (OpenQASM 2 register equality)
-		if m := regexp.MustCompile(`(?i)^(\w+)\s*==\s*(\d+)$`).FindStringSubmatch(cond); m != nil {
-			name := m[1]
-			eq, _ = strconv.Atoi(m[2])
-			size := cregs[name]
-			if size == 0 {
-				size = 1 // assume single-bit if undeclared
-			}
-			if size == 1 {
-				if eq != 0 && eq != 1 {
-					return 0, 0, false, fmt.Sprintf("creg %s has 1 bit — condition value must be 0 or 1", name)
-				}
-				return 0, eq, true, ""
-			}
-			// Multi-bit: only map power-of-two / small ints to a single bit when clear.
-			if eq == 0 {
-				return 0, 0, true, ""
-			}
-			// Find single set bit
-			bit := -1
-			v := eq
-			for i := 0; i < size && v > 0; i++ {
-				if v&1 == 1 {
-					if bit >= 0 {
-						return 0, 0, false, fmt.Sprintf("if(%s==%d) needs multiple bits — Quell IF is single-bit only; use OpenQASM 3 bit tests or decompose", name, eq)
-					}
-					bit = i
-				}
-				v >>= 1
-			}
-			if bit < 0 {
-				return 0, 0, false, fmt.Sprintf("unsupported condition %s==%d", name, eq)
-			}
-			return bit, 1, true, ""
+		if b, e, single := ce.singleBit(); single {
+			return b, e, true, ""
 		}
-		return 0, 0, false, "unsupported if condition (use c[i]==v or creg==int)"
+		if v, constant := ce.constant(map[int]int{}, ce.vars); constant {
+			return 0, 0, false, fmt.Sprintf("condition %s is always %v", strings.TrimSpace(cond), v)
+		}
+		return 0, 0, false, fmt.Sprintf("condition %s tests more than one classical bit", strings.TrimSpace(cond))
 	}
 
 	collectBraceBody := func(rest string, lines []string, startIdx int) (bodies []string, nextIdx int, errMsg string) {
@@ -277,9 +328,10 @@ func convert(src string, addDefaultMeasurement bool) (Result, error) {
 		return buf, startIdx, ""
 	}
 
-	allLines := strings.Split(src, "\n")
+	allLines, origin, expWarn := expandCustomGates(src)
+	warnings = append(warnings, expWarn...)
 	for i := 0; i < len(allLines); i++ {
-		lineNum := i + 1
+		lineNum := origin[i]
 		raw := allLines[i]
 		if ci := strings.Index(raw, "//"); ci >= 0 {
 			raw = raw[:ci]
@@ -290,8 +342,16 @@ func convert(src string, addDefaultMeasurement bool) (Result, error) {
 		}
 		lower := strings.ToLower(line)
 		if strings.HasPrefix(lower, "openqasm") || strings.HasPrefix(lower, "include") ||
-			strings.HasPrefix(lower, "const ") || strings.HasPrefix(lower, "input ") ||
-			strings.HasPrefix(lower, "output ") {
+			strings.HasPrefix(lower, "const ") || strings.HasPrefix(lower, "output ") {
+			continue
+		}
+		if strings.HasPrefix(lower, "input ") {
+			if m := inputAngleRe.FindStringSubmatch(line); m != nil {
+				out.WriteString("PARAM " + m[1] + "\n")
+			} else {
+				warn(lineNum, "only float/angle inputs map to Quell PARAM: "+line)
+				out.WriteString("// unsupported: " + line + "\n")
+			}
 			continue
 		}
 
@@ -339,12 +399,32 @@ func convert(src string, addDefaultMeasurement bool) (Result, error) {
 			continue
 		}
 
-		emitMeasure := func(qubitExpr string) {
+		emitMeasure := func(qubitExpr, dest string) {
+			measureSeq++
 			qs, err := resolveQubits(qubitExpr, qubitIndex, regs)
 			if err != nil {
 				warn(lineNum, err.Error()+" — measure skipped")
 				out.WriteString("// skipped measure: " + line + "\n")
 				return
+			}
+			if dest = strings.TrimSpace(dest); dest != "" {
+				cs, ok := resolveClbits(dest)
+				if !ok || len(cs) != len(qs) {
+					warn(lineNum, "cannot resolve measurement destination "+dest+" — measure skipped")
+					out.WriteString("// skipped measure: " + line + "\n")
+					return
+				}
+				identity := true
+				for k := range qs {
+					identity = identity && qs[k] == cs[k]
+				}
+				if !identity {
+					for k, q := range qs {
+						fmt.Fprintf(&out, "MEASURE %d -> c[%d]\n", q, cs[k])
+					}
+					sawGate = true
+					return
+				}
 			}
 			if len(qs) == 0 {
 				out.WriteString("MEASURE\n")
@@ -362,12 +442,12 @@ func convert(src string, addDefaultMeasurement bool) (Result, error) {
 		}
 
 		if m := measureAssignRe.FindStringSubmatch(line); m != nil {
-			emitMeasure(m[2])
+			emitMeasure(m[2], m[1])
 			pendingElse.armed = false
 			continue
 		}
 		if m := measureRe.FindStringSubmatch(line); m != nil {
-			emitMeasure(m[1])
+			emitMeasure(m[1], m[2])
 			pendingElse.armed = false
 			continue
 		}
@@ -377,6 +457,19 @@ func convert(src string, addDefaultMeasurement bool) (Result, error) {
 			if !pendingElse.armed {
 				warn(lineNum, "else without a preceding binary if (c[i]==0|1) — skipped")
 				out.WriteString("// skipped else: " + line + "\n")
+				continue
+			}
+			if pendingElse.cond != nil {
+				bodies, next, errMsg := collectBraceBody(m[1], allLines, i)
+				if errMsg != "" {
+					warn(lineNum, errMsg)
+					out.WriteString("// unsupported else: " + line + "\n")
+					pendingElse.armed = false
+					continue
+				}
+				i = next
+				emitCondBodies(lineNum, pendingElse.cond.negate(), bodies, true)
+				pendingElse.armed = false
 				continue
 			}
 			elseEq := 0
@@ -397,8 +490,11 @@ func convert(src string, addDefaultMeasurement bool) (Result, error) {
 		}
 
 		// while (…) { … } → Quell WHILE … MAX n (default 32)
-		if m := whileHeadRe.FindStringSubmatch(line); m != nil {
+		if m := matchCondHead("while", line); m != nil {
 			cbit, eq, ok, msg := parseCond(m[1])
+			if ok && cbit < 0 {
+				ok, msg = false, "while on a whole multi-bit register is not supported; test a single bit"
+			}
 			if !ok {
 				warn(lineNum, "while: "+msg)
 				out.WriteString("// unsupported: " + line + "\n")
@@ -436,11 +532,8 @@ func convert(src string, addDefaultMeasurement bool) (Result, error) {
 			varName := m[1]
 			lo, _ := strconv.Atoi(m[2])
 			hi, _ := strconv.Atoi(m[3])
-			// OpenQASM 3 ranges are typically end-exclusive [lo:hi) → Quell inclusive lo..(hi-1)
-			endInclusive := hi - 1
-			if hi <= lo {
-				endInclusive = hi
-			}
+			// OpenQASM 3 ranges include both ends: [0:3] is 0, 1, 2, 3.
+			endInclusive := hi
 			if endInclusive < lo {
 				warn(lineNum, fmt.Sprintf("for range [%d:%d] empty", lo, hi))
 				pendingElse.armed = false
@@ -471,12 +564,64 @@ func convert(src string, addDefaultMeasurement bool) (Result, error) {
 			continue
 		}
 
+		// int x; / int x = expr; / x = expr; (classical integer variables)
+		if m := intDeclRe.FindStringSubmatch(line); m != nil {
+			intVars[m[1]] = true
+			delete(intVals, m[1])
+			if init := strings.TrimSpace(m[2]); init != "" {
+				intVals[m[1]] = intAssign{expr: init, seq: measureSeq}
+			}
+			pendingElse.armed = false
+			continue
+		}
+		if m := intAssignRe.FindStringSubmatch(line); m != nil && intVars[m[1]] {
+			intVals[m[1]] = intAssign{expr: m[2], seq: measureSeq}
+			pendingElse.armed = false
+			continue
+		}
+
+		// OpenQASM 3 switch (x) { case 0, 3 { … } default { … } }: each arm is
+		// an exact condition on the discriminant, lowered like an if. Arms
+		// cannot measure, so testing them one after another is exact.
+		if m := matchCondHead("switch", line); m != nil {
+			if inner, closeIdx, ok := collectBlock(m[2], allLines, i); ok {
+				if arms, braceForm, err := parseQASM3SwitchArms(inner); braceForm {
+					i = closeIdx
+					pendingElse.armed = false
+					if err != nil {
+						warn(lineNum, "switch: "+err.Error())
+						out.WriteString("// unsupported: " + line + "\n")
+						continue
+					}
+					conds := switchConditions(substInts(m[1]), arms)
+					for k, arm := range arms {
+						if conds[k] == "" {
+							for _, g := range mapIFBodies(lineNum, arm.body, false) {
+								out.WriteString(g + "\n")
+								sawGate = true
+							}
+							continue
+						}
+						ce, err := parseCondition(conds[k], cregs, cregBase)
+						if err != nil {
+							warn(lineNum, "switch: "+err.Error())
+							out.WriteString("// unsupported: " + line + "\n")
+							break
+						}
+						emitCondBodies(lineNum, ce, arm.body, false)
+					}
+					continue
+				}
+			}
+		}
+
 		// switch (c[i]) { 0: … default: … } — Quell SWITCH
 		if m := switchHeadRe.FindStringSubmatch(line); m != nil {
 			disc := strings.TrimSpace(m[1])
 			cbit := 0
 			if dm := regexp.MustCompile(`(?i)^(\w+)\s*\[\s*(\d+)\s*\]$`).FindStringSubmatch(disc); dm != nil {
 				cbit, _ = strconv.Atoi(dm[2])
+				cbit += cregBase[dm[1]]
 			} else if regexp.MustCompile(`(?i)^\w+$`).MatchString(disc) {
 				cbit = 0 // whole register → c[0] approximation with warning
 				warn(lineNum, "switch on whole register approximated as c[0]")
@@ -519,7 +664,39 @@ func convert(src string, addDefaultMeasurement bool) (Result, error) {
 		}
 
 		// if (…) …
-		if m := ifHeadRe.FindStringSubmatch(line); m != nil {
+		if m := matchCondHead("if", line); m != nil {
+			m[1] = substInts(m[1])
+			if ce, err := parseCondition(m[1], cregs, cregBase); err == nil {
+				if _, _, single := ce.singleBit(); !single {
+					if _, constant := ce.constant(map[int]int{}, ce.vars); !constant {
+						rest := strings.TrimSpace(m[2])
+						inlineElse := ""
+						if !strings.HasPrefix(rest, "{") {
+							if parts := regexp.MustCompile(`(?i)\s+else\s+`).Split(rest, 2); len(parts) == 2 {
+								rest, inlineElse = strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
+							}
+						}
+						bodies, next, errMsg := collectBraceBody(rest, allLines, i)
+						if errMsg != "" {
+							warn(lineNum, errMsg)
+							out.WriteString("// unsupported: " + line + "\n")
+							pendingElse.armed = false
+							continue
+						}
+						i = next
+						emitCondBodies(lineNum, ce, bodies, false)
+						pendingElse = elseCtx{cond: ce, armed: inlineElse == ""}
+						if inlineElse != "" {
+							if eb, _, eMsg := collectBraceBody(inlineElse, allLines, i); eMsg != "" {
+								warn(lineNum, "else: "+eMsg)
+							} else {
+								emitCondBodies(lineNum, ce.negate(), eb, true)
+							}
+						}
+						continue
+					}
+				}
+			}
 			cbit, eq, ok, msg := parseCond(m[1])
 			if !ok {
 				warn(lineNum, msg)
@@ -552,7 +729,7 @@ func convert(src string, addDefaultMeasurement bool) (Result, error) {
 				if eq == 0 {
 					elseEq = 1
 				}
-				if eq != 0 && eq != 1 {
+				if cbit >= 0 && eq != 0 && eq != 1 {
 					warn(lineNum, "else after if with non-binary condition skipped")
 				} else {
 					eb, _, eMsg := collectBraceBody(inlineElse, allLines, i)
@@ -564,7 +741,7 @@ func convert(src string, addDefaultMeasurement bool) (Result, error) {
 				}
 				pendingElse.armed = false
 			} else if eq == 0 || eq == 1 {
-				pendingElse = elseCtx{cbit: cbit, eq: eq, armed: true}
+				pendingElse = elseCtx{cbit: cbit, eq: eq, armed: true, cond: nil}
 			} else {
 				pendingElse.armed = false
 				warn(lineNum, "else not supported for non-binary if conditions (need ==0 or ==1)")
@@ -572,7 +749,7 @@ func convert(src string, addDefaultMeasurement bool) (Result, error) {
 			continue
 		}
 
-		if m := gateCallRe.FindStringSubmatch(line); m != nil {
+		if m := matchGateCall(line); m != nil {
 			g := strings.ToLower(m[1])
 			args := strings.TrimSpace(m[2])
 			targets := strings.TrimSpace(m[3])
@@ -607,6 +784,11 @@ func convert(src string, addDefaultMeasurement bool) (Result, error) {
 	}
 	if addDefaultMeasurement && !strings.Contains(out.String(), "MEASURE") {
 		out.WriteString("MEASURE\n")
+	}
+	// Never hand back text the Quell parser rejects: fail here, with the
+	// reason, instead of at compile time with a confusing parse error.
+	if _, perr := parser.Parse(out.String()); perr != nil {
+		return Result{Quell: out.String(), Warnings: warnings}, fmt.Errorf("qasmimport: converted program is not valid Quell: %v", perr)
 	}
 	return Result{Quell: out.String(), Warnings: warnings}, nil
 }
@@ -686,9 +868,9 @@ func splitArgs(s string) []string {
 	start := 0
 	for i, r := range s {
 		switch r {
-		case '[':
+		case '[', '(':
 			depth++
-		case ']':
+		case ']', ')':
 			depth--
 		case ',':
 			if depth == 0 {
@@ -702,6 +884,14 @@ func splitArgs(s string) []string {
 }
 
 func mapGate(g, args string, qs []int) (string, bool) {
+	g = canonicalGate(g)
+	if strings.TrimSpace(args) != "" {
+		for _, a := range splitArgs(args) {
+			if _, ok := angleText(a); !ok {
+				return "", false
+			}
+		}
+	}
 	join := func(idxs []int) string {
 		var b strings.Builder
 		for i, q := range idxs {
@@ -775,10 +965,13 @@ func mapGate(g, args string, qs []int) (string, bool) {
 		}
 		return "U PI/2 " + normalizeAngle(parts[0]) + " " + normalizeAngle(parts[1]) + " " + join(qs), true
 	case "cp", "cu1":
+		// CP(λ) = diag(1,1,1,e^{iλ}) is CRZ(λ) plus P(λ/2) on the control.
+		// CRZ alone differs by a relative phase on the control qubit.
 		if len(qs) != 2 || args == "" {
 			return "", false
 		}
-		return "CRZ " + normalizeAngle(args) + " " + join(qs), true
+		lam := normalizeAngle(args)
+		return "CRZ " + lam + " " + join(qs) + "\nP (" + lam + ")/2 " + strconv.Itoa(qs[0]), true
 	case "cx", "cnot":
 		if len(qs) != 2 {
 			return "", false
@@ -874,6 +1067,28 @@ func mapGate(g, args string, qs []int) (string, bool) {
 			return "", false
 		}
 		return "U " + normalizeAngle(parts[0]) + " " + normalizeAngle(parts[1]) + " " + normalizeAngle(parts[2]) + " " + join(qs), true
+	case "cu", "cu3":
+		// cu(θ,φ,λ,γ) = P(γ) on the control, then controlled-U(θ,φ,λ) by the
+		// qelib1 cu3 construction. Exact, including the relative phase.
+		parts := splitArgs(args)
+		if len(qs) != 2 || (g == "cu" && len(parts) != 4) || (g == "cu3" && len(parts) != 3) {
+			return "", false
+		}
+		th, ph, la := normalizeAngle(parts[0]), normalizeAngle(parts[1]), normalizeAngle(parts[2])
+		c, t := strconv.Itoa(qs[0]), strconv.Itoa(qs[1])
+		var lines []string
+		if g == "cu" {
+			lines = append(lines, "P "+normalizeAngle(parts[3])+" "+c)
+		}
+		lines = append(lines,
+			"P (("+la+")+("+ph+"))/2 "+c,
+			"P (("+la+")-("+ph+"))/2 "+t,
+			"CNOT "+c+" "+t,
+			"U -("+th+")/2 0 -(("+ph+")+("+la+"))/2 "+t,
+			"CNOT "+c+" "+t,
+			"U ("+th+")/2 "+ph+" 0 "+t,
+		)
+		return strings.Join(lines, "\n"), true
 	case "crx", "cry", "crz":
 		if len(qs) != 2 || args == "" {
 			return "", false
@@ -885,10 +1100,8 @@ func mapGate(g, args string, qs []int) (string, bool) {
 }
 
 func normalizeAngle(a string) string {
-	a = strings.TrimSpace(a)
-	a = strings.ReplaceAll(a, "pi", "PI")
-	a = strings.ReplaceAll(a, "Pi", "PI")
-	return a
+	t, _ := angleText(a)
+	return t
 }
 
 // stripQASMSourceComments removes // line comments and /* */ blocks so gate
@@ -934,7 +1147,7 @@ func bodyLinesToQuell(lineNum int, bodies []string, qubitIndex map[string]int, r
 			warn(lineNum, "nested control flow in body not imported: "+bodyLine)
 			continue
 		}
-		gm := gateCallRe.FindStringSubmatch(bodyLine)
+		gm := matchGateCall(bodyLine)
 		if gm == nil {
 			if mm := measureRe.FindStringSubmatch(bodyLine); mm != nil {
 				qs, err := resolveQubits(mm[1], qubitIndex, regs)
