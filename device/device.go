@@ -189,6 +189,11 @@ var builtins = map[string]Profile{
 		Qubits: 24, QubitState: "known", Topology: "none", Dynamic: true,
 		Note: "Pure-Go statevector cap. Not a QPU and not a GPU.",
 	},
+	"local-tensor-network": {
+		ID: "local-tensor-network", Kind: "simulator",
+		Qubits: 256, QubitState: "known", Topology: "none", Dynamic: false,
+		Note: "Pure-Go matrix-product-state cap (tensor-network engine). Cost grows with entanglement. Not a QPU and not a GPU.",
+	},
 	"heavyhex-toy": {
 		ID: "heavyhex-toy", Provider: "teaching", Kind: "hardware",
 		Revision: "toy", Source: "builtin",

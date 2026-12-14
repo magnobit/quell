@@ -58,7 +58,15 @@ func RunBraket(cfg *config.AWSConfig, qasm3 string) (*RunResult, error) {
 	}
 
 	creds := awsCreds{accessKey, secretKey, sessionToken}
-	taskArn, err := braketSubmit(cfg, creds, qasm3, shots)
+	program, err := toBraketQASM(qasm3)
+	if err != nil {
+		return nil, fmt.Errorf("braket: %w", err)
+	}
+	meas, width, err := measureMap(program)
+	if err != nil {
+		return nil, fmt.Errorf("braket: %w", err)
+	}
+	taskArn, err := braketSubmit(cfg, creds, program, shots)
 	if err != nil {
 		return nil, fmt.Errorf("braket: submit: %w", err)
 	}
@@ -70,7 +78,7 @@ func RunBraket(cfg *config.AWSConfig, qasm3 string) (*RunResult, error) {
 		return nil, fmt.Errorf("braket: %w", err)
 	}
 
-	counts, err := braketResults(cfg, creds, s3Bucket, s3Dir, shots)
+	counts, err := braketResults(cfg, creds, s3Bucket, s3Dir, shots, meas, width)
 	if err != nil {
 		return nil, fmt.Errorf("braket: results: %w", err)
 	}
@@ -192,7 +200,11 @@ func taskIDFromArn(arn string) string {
 	return arn
 }
 
-func braketResults(cfg *config.AWSConfig, creds awsCreds, bucket, directory string, shots int) (map[string]int, error) {
+// braketResults reads results.json and keys each shot by the circuit's
+// classical register (bit 0 rightmost) using meas, the program's qubit ->
+// classical bit pairs. Braket reports columns in measuredQubits order, which
+// is neither that register nor bit-0-rightmost.
+func braketResults(cfg *config.AWSConfig, creds awsCreds, bucket, directory string, shots int, meas []ionqMeasure, width int) (map[string]int, error) {
 	// Results are in s3://{bucket}/{directory}/results.json
 	var s3URL string
 	if cfg.BaseURL != "" {
@@ -219,27 +231,44 @@ func braketResults(cfg *config.AWSConfig, creds awsCreds, bucket, directory stri
 	}
 
 	counts := make(map[string]int)
+	col := make(map[int]int, len(result.MeasuredQubits))
+	for i, q := range result.MeasuredQubits {
+		col[q] = i
+	}
 
 	// Use exact measurements array (preferred — gives exact counts)
 	if len(result.Measurements) > 0 {
 		for _, shot := range result.Measurements {
-			bits := make([]byte, len(shot))
-			for i, b := range shot {
-				if b == 1 {
-					bits[i] = '1'
-				} else {
-					bits[i] = '0'
+			key, err := classicalKey(func(q int) (bool, bool) {
+				i, ok := col[q]
+				if !ok || i >= len(shot) {
+					return false, false
 				}
+				return shot[i] == 1, true
+			}, meas, width)
+			if err != nil {
+				return nil, err
 			}
-			counts[string(bits)]++
+			counts[key]++
 		}
 		return counts, nil
 	}
 
-	// Fallback: measurementProbabilities × requested shots.
+	// Fallback: measurementProbabilities × requested shots. Keys are
+	// bitstrings in measuredQubits order.
 	if len(result.MeasurementProbabilities) > 0 {
 		for k, p := range result.MeasurementProbabilities {
-			counts[k] = int(math.Round(p * float64(shots)))
+			key, err := classicalKey(func(q int) (bool, bool) {
+				i, ok := col[q]
+				if !ok || i >= len(k) {
+					return false, false
+				}
+				return k[i] == '1', true
+			}, meas, width)
+			if err != nil {
+				return nil, err
+			}
+			counts[key] += int(math.Round(p * float64(shots)))
 		}
 		return counts, nil
 	}

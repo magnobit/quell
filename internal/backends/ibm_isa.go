@@ -43,6 +43,10 @@ func toIBMISA(src string, t ibmTarget) (string, error) {
 	if !t.Basis["cz"] || !t.Basis["rz"] || !t.Basis["sx"] {
 		return "", fmt.Errorf("backend basis %v is not rz/sx/cz; native translation for it is not supported", sortedBasis(t.Basis))
 	}
+	src, err := lowerForHardware(src)
+	if err != nil {
+		return "", err
+	}
 	qubitBase := map[string]int{}
 	qubitSize := map[string]int{}
 	total := 0
@@ -138,7 +142,7 @@ func toIBMISA(src string, t ibmTarget) (string, error) {
 		}
 		for _, op := range ops {
 			if len(op.q) == 2 && !t.coupled(phys[op.q[0]], phys[op.q[1]]) {
-				return "", fmt.Errorf("line %d: qubits %d and %d are not coupled on this backend (routing is not supported yet; use adjacent qubits)", n+1, phys[op.q[0]], phys[op.q[1]])
+				return "", fmt.Errorf("line %d: qubits %d and %d are not coupled on this backend (toIBMISARouted routes such circuits)", n+1, phys[op.q[0]], phys[op.q[1]])
 			}
 			switch {
 			case op.name == "rz":

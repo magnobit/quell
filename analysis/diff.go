@@ -107,7 +107,8 @@ func (m *Model) parameterShift(ctx context.Context, observable string, params ma
 			if err != nil {
 				return nil, err
 			}
-			sum += (a - b) / 2
+			scale := occurrenceScale(m.prog.Ops[idx], name)
+			sum += scale * (a - b) / 2
 			evals += 2
 			switch m.prog.Ops[idx].Kind {
 			case ir.OpCRX, ir.OpCRY, ir.OpCRZ:
@@ -121,7 +122,7 @@ func (m *Model) parameterShift(ctx context.Context, observable string, params ma
 				if err != nil {
 					return nil, err
 				}
-				sum += (1 - math.Sqrt2) * (plus - minus) / 4
+				sum += scale * (1 - math.Sqrt2) * (plus - minus) / 4
 				evals += 2
 			}
 		}
@@ -182,7 +183,7 @@ func (m *Model) adjoint(ctx context.Context, observable string, params map[strin
 			if err != nil {
 				return nil, err
 			}
-			sum += v
+			sum += occurrenceScale(m.prog.Ops[idx], name) * v
 			evals++
 		}
 		grad[name] = sum
@@ -327,6 +328,14 @@ func rotationIndexes(p *ir.Program, name string) ([]int, error) {
 		for _, arg := range op.ArgNames {
 			if arg == name {
 				uses = true
+				continue
+			}
+			for _, dep := range ir.ArgParamNames(arg) {
+				if dep == name {
+					// The shift rule below assumes the angle is exactly the
+					// parameter; an expression like theta/2 needs the chain rule.
+					return nil, fmt.Errorf("parameter-shift: %s appears inside the expression %q on %s; only a bare parameter angle is supported", name, arg, op.Kind)
+				}
 			}
 		}
 		if !uses {
@@ -441,8 +450,19 @@ func (m *Model) reverseAdjoint(ctx context.Context, observable string, params ma
 	out := make(map[string]float64, len(indices))
 	for name, set := range indices {
 		for _, i := range set {
-			out[name] += values[i]
+			out[name] += occurrenceScale(m.prog.Ops[i], name) * values[i]
 		}
 	}
 	return &DiffResult{Method: "reverse-adjoint", Gradient: out, Evaluations: 1, Note: "one forward evolution and one joint reverse sweep"}, nil
+}
+
+// occurrenceScale is d(angle)/d(param) for a rotation whose angle is
+// scale*param + shift (chain rule for angle expressions).
+func occurrenceScale(op ir.Op, name string) float64 {
+	for j, n := range op.ArgNames {
+		if n == name {
+			return op.ArgScaleAt(j)
+		}
+	}
+	return 1
 }

@@ -50,6 +50,9 @@ func quellSource(name string, spec parser.GateSpec) string {
 	n := spec.Qubits
 	if n < 0 {
 		n = 1 // variadic (MEASURE, BARRIER) — one qubit is a valid call
+		if name == "MCX" || name == "MCZ" {
+			n = 3 // two controls and a target
+		}
 	}
 	for i := 0; i < n; i++ {
 		parts = append(parts, strconv.Itoa(i))
@@ -91,6 +94,9 @@ var gateLimitations = []knownLimitation{
 	{"CRX", "openqasm2", "not representable in OpenQASM 2.0"},
 	{"CRY", "openqasm2", "not representable in OpenQASM 2.0"},
 	{"CSWAP", "openqasm2", "not representable in OpenQASM 2.0"},
+	// MCX/MCZ expand exactly through CRX, which OpenQASM 2.0 lacks.
+	{"MCX", "openqasm2", "not representable in OpenQASM 2.0"},
+	{"MCZ", "openqasm2", "not representable in OpenQASM 2.0"},
 }
 
 // TestGateParity_EveryBuiltinGateCompilesOnEveryTarget is the actual

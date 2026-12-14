@@ -424,12 +424,14 @@ func TestRunIBM_SubmitsISACircuitAndDecodesSamplerV2(t *testing.T) {
 	}
 }
 
+// A gate between qubits no SWAP path connects cannot run and is refused
+// before submit (uncoupled-but-connected qubits are routed instead).
 func TestRunIBM_UncoupledCircuitRejectedBeforeSubmit(t *testing.T) {
 	submitted := false
 	srv := newIBMServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/api/v1/backends/ibm_test/configuration":
-			w.Write([]byte(`{"n_qubits": 3, "basis_gates": ["cz", "rz", "sx", "x"], "coupling_map": [[0, 1], [1, 2]]}`))
+			w.Write([]byte(`{"n_qubits": 4, "basis_gates": ["cz", "rz", "sx", "x"], "coupling_map": [[0, 1], [2, 3]]}`))
 		case r.Method == "POST":
 			submitted = true
 			w.Write([]byte(`{"id": "job-x"}`))
@@ -440,9 +442,9 @@ func TestRunIBM_UncoupledCircuitRejectedBeforeSubmit(t *testing.T) {
 	defer srv.Close()
 
 	cfg := &config.IBMConfig{Token: "tok", Device: "ibm_test", Instance: testIBMCRN, BaseURL: srv.URL}
-	_, err := RunIBM(cfg, "OPENQASM 3;\nqubit[3] q;\ncx q[0], q[2];\n", 3)
-	if err == nil || !strings.Contains(err.Error(), "not coupled") {
-		t.Fatalf("got %v, want coupling error", err)
+	_, err := RunIBM(cfg, "OPENQASM 3;\nqubit[4] q;\ncx q[0], q[1];\ncx q[1], q[2];\n", 4)
+	if err == nil || !strings.Contains(err.Error(), "connected") {
+		t.Fatalf("got %v, want a not-connected error", err)
 	}
 	if submitted {
 		t.Error("a circuit that cannot run must not be submitted")

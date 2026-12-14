@@ -5,6 +5,7 @@ package backends
 import (
 	"encoding/json"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -237,7 +238,7 @@ func TestIonQJobTick_ReadyConsoleDocument(t *testing.T) {
 }
 
 func TestIonQCounts_BellPairProbabilities(t *testing.T) {
-	counts, err := ionqCounts([]byte(`{"0": 0.5, "3": 0.5}`), 8, 2)
+	counts, err := ionqCounts([]byte(`{"0": 0.5, "3": 0.5}`), 8, 2, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,13 +257,54 @@ func TestIonQJobTick_FailureCode(t *testing.T) {
 	}
 }
 
-func TestToIonQQIS_RotationIsTurns(t *testing.T) {
-	const src = "OPENQASM 3.0;\nqubit[1] q;\nrx(pi) q[0];\n"
-	_, gates, err := toIonQQIS(src, 1)
+// QIS rotations are radians (IonQ API docs; qiskit-ionq and cirq-ionq send
+// the angle unchanged). Sending turns would under-rotate by 2*pi.
+func TestToIonQQIS_RotationIsRadians(t *testing.T) {
+	const src = "OPENQASM 3.0;\nqubit[1] q;\nrx(pi/2) q[0];\n"
+	_, gates, _, err := toIonQQIS(src, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(gates) != 1 || gates[0].Gate != "rx" || gates[0].Rotation == nil || *gates[0].Rotation != 0.5 {
-		t.Fatalf("gates = %#v, want rx rotation 0.5 turns", gates)
+	if len(gates) != 1 || gates[0].Gate != "rx" || gates[0].Rotation == nil || math.Abs(*gates[0].Rotation-math.Pi/2) > 1e-12 {
+		t.Fatalf("gates = %#v, want rx rotation pi/2 radians", gates)
+	}
+}
+
+// IonQ state 1 (qubit 0 set) is the classical key "01": bit 0 rightmost.
+func TestIonQCountsBitOrder(t *testing.T) {
+	counts, err := ionqCounts([]byte(`{"1": 1}`), 10, 2, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if counts["01"] != 10 {
+		t.Fatalf("counts = %v, want 01:10", counts)
+	}
+}
+
+// measure q[0] -> c[1] and an unmeasured qubit 1: the key reports c, not
+// the raw qubit state.
+func TestIonQMeasureDestinations(t *testing.T) {
+	const src = "OPENQASM 3.0;\nqubit[2] q;\nbit[2] c;\nx q[0];\nh q[1];\nc[1] = measure q[0];\n"
+	_, _, meas, err := toIonQQIS(src, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	counts, err := ionqCounts([]byte(`{"1": 0.5, "3": 0.5}`), 10, 2, meas)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if counts["10"] != 10 || len(counts) != 1 {
+		t.Fatalf("counts = %v, want 10:10", counts)
+	}
+}
+
+func TestIonQRefusesMidCircuitMeasurement(t *testing.T) {
+	for _, src := range []string{
+		"OPENQASM 3.0;\nqubit[1] q;\nbit[1] c;\nh q[0];\nc[0] = measure q[0];\nx q[0];\n",
+		"OPENQASM 2.0;\ninclude \"qelib1.inc\";\nqreg q[1];\ncreg c[2];\nmeasure q[0] -> c[0];\nmeasure q[0] -> c[1];\n",
+	} {
+		if _, _, _, err := toIonQQIS(src, 1); err == nil {
+			t.Errorf("accepted:\n%s", src)
+		}
 	}
 }

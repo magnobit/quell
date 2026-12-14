@@ -48,6 +48,17 @@ func RunGoogle(cfg *config.GCPConfig, qasm3 string) (*RunResult, error) {
 		base = cfg.BaseURL
 	}
 
+	layout, extra := googleLayout(cfg)
+	// Refuse what no Google processor can run before any network call.
+	if _, _, _, _, err := googleProgram(qasm3, nil, nil); err != nil {
+		return nil, fmt.Errorf("google: %w", err)
+	}
+	if len(layout) > 0 {
+		if _, err := gridDevice(layout); err != nil {
+			return nil, fmt.Errorf("google: %w", err)
+		}
+	}
+
 	// Load service account and get OAuth2 bearer token
 	token, email, err := googleAccessToken(cfg.KeyFile)
 	if err != nil {
@@ -55,28 +66,44 @@ func RunGoogle(cfg *config.GCPConfig, qasm3 string) (*RunResult, error) {
 	}
 	fmt.Printf("  Google auth OK (service account: %s)\n", email)
 
+	// Place and route the circuit on the processor's own qubit graph.
+	dev, devErr := googleFetchDevice(base, token, cfg.Project, cfg.Processor)
+	if devErr != nil {
+		if len(layout) == 0 {
+			return nil, fmt.Errorf("google: reading processor %s's device specification (needed to place the circuit on its qubits; set google.qubits to choose them yourself): %w", cfg.Processor, devErr)
+		}
+		fmt.Printf("  Google device spec unavailable (%v); routing inside google.qubits\n", devErr)
+	}
+	program, meas, width, ids, err := googleProgram(qasm3, dev, layout)
+	if err != nil {
+		return nil, fmt.Errorf("google: %w", err)
+	}
+
 	// Upload program (circuit definition)
-	programName, err := googleCreateProgram(base, token, cfg.Project, qasm3)
+	programName, err := googleCreateProgram(base, token, cfg.Project, program)
 	if err != nil {
 		return nil, fmt.Errorf("google: create program: %w", err)
 	}
 
 	// Create and run a job on the program
-	jobName, err := googleCreateJob(base, token, cfg.Project, programName, cfg.Processor, shots, cfg.Extra)
+	jobName, err := googleCreateJob(base, token, cfg.Project, programName, cfg.Processor, shots, extra)
 	if err != nil {
 		return nil, fmt.Errorf("google: create job: %w", err)
 	}
 	notifySubmitted(cfg.OnSubmitted, jobName)
 	fmt.Printf("  Google Quantum job created: %s\n", jobName)
 
-	// Poll until done
-	resultRaw, err := googlePoll(base, token, jobName)
-	if err != nil {
+	// Poll until done, then fetch the result
+	if err := googlePoll(base, token, jobName); err != nil {
 		return nil, fmt.Errorf("google: poll: %w", err)
+	}
+	resultRaw, err := googleFetchResult(base, token, jobName)
+	if err != nil {
+		return nil, fmt.Errorf("google: result: %w", err)
 	}
 
 	// Parse measurement results
-	counts, err := googleParseResult(resultRaw, shots)
+	counts, err := googleParseResult(resultRaw, ids, meas, width, shots)
 	if err != nil {
 		return nil, fmt.Errorf("google: parse results: %w", err)
 	}
@@ -208,19 +235,84 @@ func mustJSON(v any) []byte {
 }
 
 // --- Google Quantum Engine API ---
+//
+// The REST mapping of the quantum.v1alpha1 QuantumEngineService, as
+// cirq-google's REST transport lists it: programs and jobs are created with
+// client-chosen ids, a job's result is a separate resource, and program code
+// and run contexts are protobuf Any values in proto3 JSON form ("@type" plus
+// the message's fields). No live Google run backs this: Quantum Engine
+// access is partner-only.
 
-func googleCreateProgram(base, token, project, qasm3 string) (string, error) {
-	// POST /projects/{project}/programs
+// googleLayout returns the physical qubit for each circuit qubit, from
+// google.qubits or else extra "qubits" (comma separated), and the extra
+// fields left to merge into the job.
+func googleLayout(cfg *config.GCPConfig) ([]string, map[string]string) {
+	extra := map[string]string{}
+	var fromExtra []string
+	for k, v := range cfg.Extra {
+		if k == "qubits" {
+			for _, q := range strings.Split(v, ",") {
+				if q = strings.TrimSpace(q); q != "" {
+					fromExtra = append(fromExtra, q)
+				}
+			}
+			continue
+		}
+		extra[k] = v
+	}
+	if len(cfg.Qubits) > 0 {
+		return cfg.Qubits, extra
+	}
+	return fromExtra, extra
+}
+
+// googleFetchDevice reads GET /projects/{p}/processors/{id}, a
+// QuantumProcessor whose deviceSpec is a cirq.google.api.v2
+// DeviceSpecification packed in an Any (what cirq's
+// EngineProcessor.get_device_specification unpacks).
+func googleFetchDevice(base, token, project, processor string) (*googleDevice, error) {
+	resp, err := googleDo("GET", fmt.Sprintf("%s/projects/%s/processors/%s", base, project, processor), token, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	var r struct {
+		DeviceSpec json.RawMessage `json:"deviceSpec"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&r); err != nil || len(r.DeviceSpec) == 0 {
+		return nil, fmt.Errorf("the processor has no device specification")
+	}
+	var typ struct {
+		Type string `json:"@type"`
+	}
+	json.Unmarshal(r.DeviceSpec, &typ)
+	if typ.Type != "" && typ.Type != "type.googleapis.com/cirq.google.api.v2.DeviceSpecification" {
+		return nil, fmt.Errorf("device specification type %s is not supported", typ.Type)
+	}
+	return parseGoogleDeviceSpec(r.DeviceSpec)
+}
+
+// googleEngineID is a resource id in the form cirq-google generates.
+func googleEngineID(prefix string) string {
+	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+	b := make([]byte, 16)
+	rand.Read(b)
+	for i := range b {
+		b[i] = alphabet[int(b[i])%len(alphabet)]
+	}
+	return prefix + string(b) + time.Now().UTC().Format("060102-150405")
+}
+
+func googleCreateProgram(base, token, project string, program map[string]any) (string, error) {
+	// POST /projects/{project}/programs, body: QuantumProgram
 	url := fmt.Sprintf("%s/projects/%s/programs", base, project)
-
+	code := map[string]any{"@type": "type.googleapis.com/cirq.google.api.v2.Program"}
+	for k, v := range program {
+		code[k] = v
+	}
 	body, _ := json.Marshal(map[string]any{
-		"code": map[string]any{
-			"@type": "type.googleapis.com/cirq.google.api.v2.Program",
-			"languageSpec": map[string]string{
-				"gateset": "OPENQASM3",
-			},
-			"code": qasm3,
-		},
+		"name": fmt.Sprintf("projects/%s/programs/%s", project, googleEngineID("prog-")),
+		"code": code,
 	})
 
 	resp, err := googleDo("POST", url, token, body)
@@ -239,26 +331,30 @@ func googleCreateProgram(base, token, project, qasm3 string) (string, error) {
 	return r.Name, nil
 }
 
-func googleCreateJob(base, token, project, programName, processor string, shots int, extra map[string]string) (string, error) {
-	url := fmt.Sprintf("%s/projects/%s/programs/%s/jobs",
-		base, project, lastSegment(programName))
-
+// googleJobBody is the QuantumJob: the processor goes in the scheduling
+// config and the repetitions in a cirq.google.api.v2.RunContext with one
+// sweep and no parameters (cirq's run_context_to_proto for UnitSweep).
+func googleJobBody(project, programName, processor string, shots int, extra map[string]string) map[string]any {
 	job := map[string]any{
-		"processorName": fmt.Sprintf("projects/%s/processors/%s", project, processor),
-		"runContext": map[string]any{
-			"@type": "type.googleapis.com/cirq.google.api.v2.RunContext",
-			"parameter_sweeps": []map[string]any{
-				{
-					"repetitions": shots,
-					"sweep": map[string]any{
-						"@type": "type.googleapis.com/cirq.google.api.v2.Sweep",
-					},
-				},
+		"name": programName + "/jobs/" + googleEngineID("job-"),
+		"schedulingConfig": map[string]any{
+			"processorSelector": map[string]any{
+				"processor": fmt.Sprintf("projects/%s/processors/%s", project, processor),
 			},
+		},
+		"runContext": map[string]any{
+			"@type":           "type.googleapis.com/cirq.google.api.v2.RunContext",
+			"parameterSweeps": []map[string]any{{"repetitions": shots}},
 		},
 	}
 	mergeExtra(job, extra)
-	body, _ := json.Marshal(job)
+	return job
+}
+
+func googleCreateJob(base, token, project, programName, processor string, shots int, extra map[string]string) (string, error) {
+	url := fmt.Sprintf("%s/projects/%s/programs/%s/jobs",
+		base, project, lastSegment(programName))
+	body, _ := json.Marshal(googleJobBody(project, programName, processor, shots, extra))
 
 	resp, err := googleDo("POST", url, token, body)
 	if err != nil {
@@ -276,10 +372,9 @@ func googleCreateJob(base, token, project, programName, processor string, shots 
 	return r.Name, nil
 }
 
-func googlePoll(base, token, jobName string) (json.RawMessage, error) {
+func googlePoll(base, token, jobName string) error {
 	url := fmt.Sprintf("%s/%s", base, jobName)
-	var result json.RawMessage
-	err := pollUntil("google", jobName, func() (pollTick, error) {
+	return pollUntil("google", jobName, func() (pollTick, error) {
 		resp, err := googleDo("GET", url, token, nil)
 		if err != nil {
 			return pollTick{}, err
@@ -289,114 +384,56 @@ func googlePoll(base, token, jobName string) (json.RawMessage, error) {
 
 		var r struct {
 			ExecutionStatus struct {
-				State string `json:"state"`
+				State   string `json:"state"`
+				Failure struct {
+					ErrorCode    string `json:"errorCode"`
+					ErrorMessage string `json:"errorMessage"`
+				} `json:"failure"`
 			} `json:"executionStatus"`
-			Result  json.RawMessage `json:"result"`
-			Failure struct {
-				Error string `json:"error"`
-			} `json:"failure"`
 		}
 		if json.Unmarshal(raw, &r) != nil {
 			return pollTick{}, &ProviderError{Provider: "google", Class: ClassInvalidRequest, Message: "malformed job status"}
 		}
-		switch r.ExecutionStatus.State {
+		st := r.ExecutionStatus
+		switch st.State {
 		case "SUCCESS":
-			result = r.Result
-			return pollTick{Done: true, Status: r.ExecutionStatus.State}, nil
+			return pollTick{Done: true, Status: st.State}, nil
 		case "FAILURE", "CANCELLED":
-			return pollTick{Failed: true, Status: r.ExecutionStatus.State, Message: r.Failure.Error}, nil
+			msg := strings.TrimSpace(st.Failure.ErrorCode + ": " + st.Failure.ErrorMessage)
+			return pollTick{Failed: true, Status: st.State, Message: strings.Trim(msg, ": ")}, nil
 		default:
-			return pollTick{Status: r.ExecutionStatus.State}, nil
+			return pollTick{Status: st.State}, nil
 		}
 	})
+}
+
+// googleFetchResult reads GET {job}/result, a QuantumResult whose result is
+// a cirq.google.api.v2.Result packed in an Any.
+func googleFetchResult(base, token, jobName string) (json.RawMessage, error) {
+	resp, err := googleDo("GET", fmt.Sprintf("%s/%s/result", base, jobName), token, nil)
 	if err != nil {
 		return nil, err
 	}
-	return result, nil
+	defer resp.Body.Close()
+	var r struct {
+		Result json.RawMessage `json:"result"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&r); err != nil || len(r.Result) == 0 {
+		return nil, fmt.Errorf("no result in response")
+	}
+	return r.Result, nil
 }
 
-func googleParseResult(raw json.RawMessage, shots int) (map[string]int, error) {
-	// Google Quantum Engine result format:
-	// {"@type": "...", "sweepResults": [{"parameterizedResults": [{"measurementResults": [
-	//   {"key": "c", "qubitMeasurementResults": [
-	//     {"qubitId": {"id": "q<0>"}, "results": "<base64 packed bits>"}
-	//   ]}
-	// ]}]}]}
-	var result struct {
-		SweepResults []struct {
-			ParameterizedResults []struct {
-				MeasurementResults []struct {
-					Key                     string `json:"key"`
-					QubitMeasurementResults []struct {
-						Results string `json:"results"` // base64 packed bits, 1 bit/shot
-					} `json:"qubitMeasurementResults"`
-				} `json:"measurementResults"`
-				NumRepetitions int `json:"numRepetitions"`
-			} `json:"parameterizedResults"`
-		} `json:"sweepResults"`
+// googleParseResult reads a cirq.google.api.v2.Result (see googleCounts).
+func googleParseResult(raw json.RawMessage, ids []string, meas []ionqMeasure, width, shots int) (map[string]int, error) {
+	var typ struct {
+		Type string `json:"@type"`
 	}
-
-	if err := json.Unmarshal(raw, &result); err != nil || len(result.SweepResults) == 0 {
-		// Unknown format — return raw string in debug key
-		return map[string]int{"parse_error": 0}, fmt.Errorf("unrecognised Google result: %s", string(raw))
+	json.Unmarshal(raw, &typ)
+	if typ.Type != "" && typ.Type != "type.googleapis.com/cirq.google.api.v2.Result" {
+		return nil, fmt.Errorf("result type %s is not supported", typ.Type)
 	}
-
-	paramResult := result.SweepResults[0].ParameterizedResults[0]
-	numReps := paramResult.NumRepetitions
-	if numReps == 0 {
-		numReps = shots
-	}
-
-	// Collect per-qubit bit arrays; then assemble per-shot strings
-	var allQubitBits [][]byte
-	for _, mr := range paramResult.MeasurementResults {
-		for _, qr := range mr.QubitMeasurementResults {
-			bits, err := googleDecodeBits(qr.Results, numReps)
-			if err != nil {
-				return nil, fmt.Errorf("decode qubit bits: %w", err)
-			}
-			allQubitBits = append(allQubitBits, bits)
-		}
-	}
-
-	if len(allQubitBits) == 0 {
-		return nil, fmt.Errorf("no qubit measurement results in response")
-	}
-
-	counts := make(map[string]int)
-	numQubits := len(allQubitBits)
-	bits := make([]byte, numQubits)
-	for shot := 0; shot < numReps; shot++ {
-		for q := 0; q < numQubits; q++ {
-			bits[q] = allQubitBits[q][shot]
-		}
-		counts[string(bits)]++
-	}
-	return counts, nil
-}
-
-// googleDecodeBits decodes Google's base64-encoded packed bit string.
-// Each byte holds 8 measurement results, MSB first.
-func googleDecodeBits(b64 string, numShots int) ([]byte, error) {
-	data, err := base64.StdEncoding.DecodeString(b64)
-	if err != nil {
-		data, err = base64.RawStdEncoding.DecodeString(b64)
-		if err != nil {
-			return nil, err
-		}
-	}
-
-	bits := make([]byte, numShots)
-	for i := 0; i < numShots; i++ {
-		byteIdx := i / 8
-		bitIdx := 7 - (i % 8)
-		if byteIdx < len(data) && data[byteIdx]&(1<<uint(bitIdx)) != 0 {
-			bits[i] = '1'
-		} else {
-			bits[i] = '0'
-		}
-	}
-	return bits, nil
+	return googleCounts(raw, ids, meas, width, shots)
 }
 
 func googleDo(method, url, token string, body []byte) (*http.Response, error) {

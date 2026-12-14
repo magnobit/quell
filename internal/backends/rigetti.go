@@ -79,6 +79,11 @@ func rigettiProgram(qasm3 string, cfg *config.RigettiConfig) (format, source str
 	}
 	delete(extra, "program_format")
 	delete(extra, "programFormat")
+	if chosen == "" || chosen == targetfmt.RigettiFormatQuil {
+		if qasm3, err = lowerForHardware(qasm3); err != nil {
+			return "", "", nil, err
+		}
+	}
 	format, source, err = targetfmt.RigettiProgram(qasm3, chosen)
 	return format, source, extra, err
 }

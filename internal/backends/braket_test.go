@@ -68,7 +68,7 @@ func TestRunBraket_KnownGoodFixture(t *testing.T) {
 		case r.Method == "GET" && r.URL.Path == "/quantum-task/arn:aws:braket:task-1":
 			w.Write([]byte(`{"status": "COMPLETED", "outputS3Bucket": "my-bucket", "outputS3Directory": "results-dir"}`))
 		case r.Method == "GET" && r.URL.Path == "/my-bucket/results-dir/results.json":
-			w.Write([]byte(`{"measurements": [[0, 1], [1, 0], [0, 1]]}`))
+			w.Write([]byte(`{"measuredQubits": [0, 1], "measurements": [[0, 1], [1, 0], [0, 1]]}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -81,15 +81,36 @@ func TestRunBraket_KnownGoodFixture(t *testing.T) {
 		S3Bucket:        "my-bucket",
 		BaseURL:         srv.URL,
 	}
-	got, err := RunBraket(cfg, "OPENQASM 3;")
+	got, err := RunBraket(cfg, "OPENQASM 3.0;\nqubit[2] q;\nbit[2] c;\nc[0] = measure q[0];\nc[1] = measure q[1];\n")
 	if err != nil {
 		t.Fatalf("RunBraket: %v", err)
 	}
 	if got.JobID != "arn:aws:braket:task-1" {
 		t.Errorf("JobID = %q, want the task ARN extracted from submit response", got.JobID)
 	}
-	if got.Counts["01"] != 2 || got.Counts["10"] != 1 || len(got.Counts) != 2 {
-		t.Errorf("Counts = %v, want {01:2, 10:1}", got.Counts)
+	// Row [q0=0, q1=1] is c = "10" (classical bit 0 rightmost).
+	if got.Counts["10"] != 2 || got.Counts["01"] != 1 || len(got.Counts) != 2 {
+		t.Errorf("Counts = %v, want {10:2, 01:1}", got.Counts)
+	}
+}
+
+// measure q[0] -> c[1] with q[1] unmeasured: the key is the classical
+// register, not Braket's measuredQubits columns.
+func TestBraketResultsFollowMeasureDestinations(t *testing.T) {
+	meas, width, err := measureMap("OPENQASM 3.0;\nqubit[2] q;\nbit[2] c;\nc[1] = measure q[0];\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"measuredQubits": [0], "measurements": [[1], [1], [0]]}`))
+	}))
+	defer srv.Close()
+	counts, err := braketResults(&config.AWSConfig{BaseURL: srv.URL}, awsCreds{}, "b", "d", 3, meas, width)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if counts["10"] != 2 || counts["00"] != 1 || len(counts) != 2 {
+		t.Fatalf("counts = %v, want 10:2 00:1", counts)
 	}
 }
 

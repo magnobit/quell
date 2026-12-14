@@ -119,7 +119,7 @@ func TestRunRigetti_SubmitsSharedQuil(t *testing.T) {
 }
 
 func TestRunRigetti_OpenQASM3SwitchSendsSource(t *testing.T) {
-	src := "OPENQASM 3;\nqubit[2] q;\nbit[2] c;\nh q[0];\ncx q[0], q[1];\nccx q[0], q[1], q[0];\n"
+	src := "OPENQASM 3;\nqubit[2] q;\nbit[2] c;\nh q[0];\ncx q[0], q[1];\nrxx(0.3) q[0], q[1];\n"
 	var posted map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -179,7 +179,7 @@ func TestRunRigetti_RejectsUntranslatedGateBeforeHTTP(t *testing.T) {
 	}))
 	defer srv.Close()
 	cfg := &config.RigettiConfig{APIKey: "key", Device: "Aspen-M-3", BaseURL: srv.URL}
-	_, err := RunRigetti(cfg, "OPENQASM 2.0;\nqreg q[2];\nccx q[0], q[1], q[0];\n")
+	_, err := RunRigetti(cfg, "OPENQASM 2.0;\nqreg q[2];\nrxx(0.3) q[0], q[1];\n")
 	if err == nil || !strings.Contains(err.Error(), "not translated") {
 		t.Fatalf("got %v", err)
 	}

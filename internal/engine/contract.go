@@ -33,10 +33,10 @@ func Describe(name string) (Contract, bool) {
 		c.Target, c.MaxQubits, c.Seeded = "go-clifford-tableau", 32, true
 	case TensorNetwork:
 		c.Seeded = true
-		c.Target, c.MaxQubits, c.Cancellation = "quimb.tensor", tensorMaxQubits, "owned-process"
+		c.Target, c.MaxQubits = "go-mps", tensorMaxQubits
 	case DensityMatrix:
 		c.Seeded = true
-		c.Target, c.MaxQubits, c.Cancellation = "qiskit.quantum_info.DensityMatrix", densityMaxQubits, "owned-process"
+		c.Target, c.MaxQubits = "go-density-matrix", densityMaxQubits
 	case CUDAQ:
 		c.Seeded = true
 		c.Target, c.MaxQubits, c.Cancellation = "qpp-cpu", 24, "owned-process"

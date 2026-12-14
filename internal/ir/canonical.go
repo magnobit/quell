@@ -28,6 +28,16 @@ func CanonicalBytes(p *Program) []byte {
 	b.Grow(256 + len(p.Ops)*32)
 	fmt.Fprintf(&b, "%s\n", CanonicalVersion)
 	fmt.Fprintf(&b, "num_qubits=%d\n", p.NumQubits)
+	// Omitted unless wider than the qubit register, so existing hashes stay stable.
+	if p.NumClbits > p.NumQubits {
+		fmt.Fprintf(&b, "num_clbits=%d\n", p.NumClbits)
+	}
+	for _, d := range p.Detectors {
+		fmt.Fprintf(&b, "detector=%s\n", joinInts(d))
+	}
+	for k, o := range p.LogicalObservables {
+		fmt.Fprintf(&b, "observable_include=%d:%s\n", k, joinInts(o))
+	}
 	params := append([]string(nil), p.Params...)
 	sort.Strings(params)
 	fmt.Fprintf(&b, "params=%s\n", strings.Join(params, ","))
@@ -39,6 +49,13 @@ func CanonicalBytes(p *Program) []byte {
 		writeFloatLine(&b, "noise_bit_flip", p.NoiseBitFlip)
 	}
 	writeFloatLine(&b, "noise_readout", p.NoiseReadout)
+	// Scoped rules are omitted when absent so existing hashes stay stable.
+	for _, r := range p.NoiseRules {
+		fmt.Fprintf(&b, "noise_rule=%s\n", r.String())
+		if d := r.KrausDecl(); d != "" {
+			fmt.Fprintf(&b, "noise_kraus=%s\n", d)
+		}
+	}
 	b.WriteString("ops\n")
 	writeOps(&b, p.Ops, 0)
 	return []byte(b.String())
@@ -70,6 +87,9 @@ func writeOps(b *strings.Builder, ops []Op, depth int) {
 		}
 		if hasNamedArgs(op.ArgNames) {
 			fmt.Fprintf(b, " argNames=%s", strings.Join(op.ArgNames, ","))
+			if len(op.ArgScale) > 0 {
+				fmt.Fprintf(b, " argScale=%s argShift=%s", joinFloats(op.ArgScale), joinFloats(op.ArgShift))
+			}
 		}
 		if op.Kind == OpIF || op.Kind == OpWHILE || op.Kind == OpASSERT || op.Kind == OpSWITCH {
 			fmt.Fprintf(b, " cond=%d,%d,%d", op.CondCbit, op.CondEq, op.CondRightBit)

@@ -9,11 +9,13 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"regexp"
 	"strings"
 
 	quelldocs "github.com/magnobit/quell"
 	"github.com/magnobit/quell/askdocs"
 	"github.com/magnobit/quell/convert"
+	"github.com/magnobit/quell/internal/parser"
 	"github.com/magnobit/quell/migrate"
 	"github.com/spf13/cobra"
 )
@@ -43,7 +45,8 @@ func newAskCmd() *cobra.Command {
 }
 
 func newConvertCmd() *cobra.Command {
-	return &cobra.Command{
+	var allowPartial bool
+	cmd := &cobra.Command{
 		Use:   "convert <file.py|file.qasm|file.qs>",
 		Short: "Convert OpenQASM/Qiskit/Cirq/Q#/Braket to Quell",
 		Long: `Convert circuits into Quell.
@@ -77,6 +80,12 @@ Export Quell → other languages with:
 				for _, w := range result.Warnings {
 					fmt.Fprintf(os.Stderr, "warning: %s\n", w)
 				}
+				// A warning means part of the source was dropped or
+				// approximated: the output is not the same circuit.
+				if len(result.Warnings) > 0 && !allowPartial {
+					cmd.SilenceUsage = true
+					return fmt.Errorf("conversion incomplete: %d warning(s); the Quell above is not equivalent to the input (pass --allow-partial to exit 0 anyway)", len(result.Warnings))
+				}
 				return nil
 			}
 
@@ -105,16 +114,25 @@ Source (%s):
 			if err != nil {
 				return err
 			}
-			fmt.Println(response)
+			quell, err := validateAIQuell(response)
+			if err != nil {
+				cmd.SilenceUsage = true
+				return err
+			}
+			fmt.Print(quell)
+			fmt.Fprintln(os.Stderr, "warning: AI-assisted conversion — it parses as Quell, but check it against your original circuit before running it on hardware")
 			return nil
 		},
 	}
+	cmd.Flags().BoolVar(&allowPartial, "allow-partial", false, "exit 0 even when parts of the source could not be converted")
+	return cmd
 }
 
 func callClaude(apiKey, systemPrompt, userMessage string) (string, error) {
 	body := map[string]any{
-		"model":      "claude-haiku-4-5-20251001",
-		"max_tokens": 2048,
+		// Thinking is on by default on this model and counts toward max_tokens.
+		"model":      "claude-haiku-5-5",
+		"max_tokens": 16000,
 		"system":     systemPrompt,
 		"messages": []map[string]string{
 			{"role": "user", "content": userMessage},
@@ -136,21 +154,53 @@ func callClaude(apiKey, systemPrompt, userMessage string) (string, error) {
 	data, _ := io.ReadAll(resp.Body)
 	var result struct {
 		Content []struct {
+			Type string `json:"type"`
 			Text string `json:"text"`
 		} `json:"content"`
-		Error struct {
+		StopReason string `json:"stop_reason"`
+		Error      struct {
 			Message string `json:"message"`
 		} `json:"error"`
 	}
-	json.Unmarshal(data, &result)
+	if err := json.Unmarshal(data, &result); err != nil {
+		return "", fmt.Errorf("Claude returned an unreadable response (HTTP %d)", resp.StatusCode)
+	}
 
 	if result.Error.Message != "" {
 		return "", fmt.Errorf("Claude error: %s", result.Error.Message)
 	}
-	if len(result.Content) == 0 {
+	switch result.StopReason {
+	case "refusal":
+		return "", fmt.Errorf("Claude declined this request")
+	case "max_tokens":
+		return "", fmt.Errorf("Claude's answer was cut off before it finished")
+	}
+	// Thinking blocks come first; the answer is in the text blocks.
+	var text strings.Builder
+	for _, block := range result.Content {
+		if block.Type == "text" {
+			text.WriteString(block.Text)
+		}
+	}
+	if strings.TrimSpace(text.String()) == "" {
 		return "", fmt.Errorf("empty response from Claude")
 	}
-	return result.Content[0].Text, nil
+	return text.String(), nil
+}
+
+var codeFenceRe = regexp.MustCompile("(?s)^\\s*```[a-zA-Z]*\\n(.*?)\\n?```\\s*$")
+
+// validateAIQuell strips a Markdown code fence and refuses output that the
+// Quell parser rejects, so a model mistake is never printed as a program.
+func validateAIQuell(text string) (string, error) {
+	if m := codeFenceRe.FindStringSubmatch(text); m != nil {
+		text = m[1]
+	}
+	text = strings.TrimSpace(text) + "\n"
+	if _, err := parser.Parse(text); err != nil {
+		return "", fmt.Errorf("the AI-assisted conversion is not valid Quell (%v); convert this file by hand or export OpenQASM 3 from your SDK", err)
+	}
+	return text, nil
 }
 
 func quellSystemPrompt() string {

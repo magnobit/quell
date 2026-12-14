@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"math"
 	"math/cmplx"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -313,5 +315,32 @@ func TestParseSamplerV2Result_DecodesRuntimeEncodedBitArray(t *testing.T) {
 	}
 	if _, ok, _ := parseSamplerV2Result([]byte(`{"results": []}`)); ok {
 		t.Error("non-envelope input should report ok=false")
+	}
+}
+
+// A circuit whose gates join uncoupled qubits is placed and routed onto the
+// coupling map; one that already fits is translated exactly as before.
+func TestToIBMISARouted(t *testing.T) {
+	line := ibmTarget{NumQubits: 4, Basis: defaultIBMTarget.Basis, Coupling: map[[2]int]bool{{0, 1}: true, {1, 2}: true, {2, 3}: true}}
+	src := "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[3] q;\nbit[3] c;\nh q[0];\ncx q[0], q[1];\ncx q[1], q[2];\ncx q[0], q[2];\nc = measure q;\n"
+	got, err := toIBMISARouted(src, line)
+	if err != nil {
+		t.Fatalf("toIBMISARouted: %v", err)
+	}
+	if !strings.Contains(got, "qreg q[4];") || !strings.Contains(got, "creg c[3];") || strings.Count(got, "measure") != 3 {
+		t.Errorf("routed ISA:\n%s", got)
+	}
+	for _, m := range regexp.MustCompile(`cz q\[(\d+)\], ?q\[(\d+)\];`).FindAllStringSubmatch(got, -1) {
+		a, _ := strconv.Atoi(m[1])
+		b, _ := strconv.Atoi(m[2])
+		if !line.coupled(a, b) {
+			t.Errorf("cz on uncoupled qubits %d, %d", a, b)
+		}
+	}
+	fits := "OPENQASM 3.0;\nqubit[2] q;\nbit[2] c;\ncx q[0], q[1];\nc = measure q;\n"
+	direct, _ := toIBMISA(fits, line)
+	viaRouted, err := toIBMISARouted(fits, line)
+	if err != nil || viaRouted != direct {
+		t.Errorf("a circuit that fits must be unchanged: %v\n%s\nvs\n%s", err, viaRouted, direct)
 	}
 }

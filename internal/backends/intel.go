@@ -7,7 +7,6 @@ import (
 	"os"
 
 	"github.com/magnobit/quell/internal/config"
-	"github.com/magnobit/quell/simulate"
 )
 
 // RunIntel executes via Intel Quantum SDK when available (QUELL_INTEL_SDK=1
@@ -42,11 +41,11 @@ func RunIntel(cfg *config.IntelConfig, qasm3 string) (*RunResult, error) {
 	if quellSrc == "" {
 		return nil, fmt.Errorf("intel: no quell_source for local fallback")
 	}
-	res, err := simulate.Run(quellSrc, shots)
+	counts, err := localMeasuredCounts(quellSrc, shots)
 	if err != nil {
 		return nil, fmt.Errorf("intel: local fallback: %w", err)
 	}
-	return NewFallback("intel", "local-statevector", "Intel / local-statevector-fallback", "intel-local-fallback", shots, res.Counts), nil
+	return NewFallback("intel", "local-statevector", "Intel / local-statevector-fallback", "intel-local-fallback", shots, counts), nil
 }
 
 func tryIntelSDK(qasm3 string, shots int) (map[string]int, error) {

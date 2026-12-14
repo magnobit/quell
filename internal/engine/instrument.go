@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"github.com/magnobit/quell/internal/ir"
@@ -9,9 +10,10 @@ import (
 )
 
 type Instrument struct {
-	Implementation string                    `json:"implementation"`
-	Version        string                    `json:"version"`
-	Inputs         []map[string][][2]float64 `json:"inputs"`
+	Implementation  string                    `json:"implementation"`
+	Version         string                    `json:"version"`
+	ImporterVersion string                    `json:"importer_version,omitempty"`
+	Inputs          []map[string][][2]float64 `json:"inputs"`
 }
 
 // DensityInstrument reuses the CPU adapter's exact branch evolution. There is
@@ -32,13 +34,51 @@ func DensityInstrument(ctx context.Context, p *ir.Program, classicalBits int) (I
 	if e != nil {
 		return result, fmt.Errorf("density instrument: %w: %s", e, raw)
 	}
-	if e = json.Unmarshal(raw, &result); e != nil {
+	return decodeInstrument(ctx, raw, p.NumQubits, classicalBits)
+}
+
+//go:embed qasm_instrument.py
+var qasmInstrumentScript string
+
+// QASMInstrument imports actual OpenQASM through Qiskit, independently of
+// Quell's IR interpreter. Subset rejections are distinct from runtime errors.
+func QASMInstrument(ctx context.Context, qasm string, qubits, classicalBits int) (Instrument, string, error) {
+	if len(qasm) == 0 || len(qasm) > 16<<10 || qubits < 1 || qubits > 2 || classicalBits < 1 || classicalBits > 4 {
+		return Instrument{}, "", fmt.Errorf("OpenQASM instrument limits exceeded")
+	}
+	payload, err := json.Marshal(map[string]any{"qasm": qasm, "qubits": qubits, "classical_bits": classicalBits})
+	if err != nil {
+		return Instrument{}, "", err
+	}
+	raw, err := pythonStdin(ctx, qasmInstrumentScript, payload)
+	if err != nil {
+		return Instrument{}, "", fmt.Errorf("OpenQASM instrument: %w: %s", err, raw)
+	}
+	var reply struct {
+		Rejection string `json:"rejection"`
+	}
+	if err := json.Unmarshal(raw, &reply); err != nil {
+		return Instrument{}, "", err
+	}
+	if reply.Rejection != "" {
+		return Instrument{}, reply.Rejection, nil
+	}
+	result, err := decodeInstrument(ctx, raw, qubits, classicalBits)
+	if err == nil && result.ImporterVersion == "" {
+		err = fmt.Errorf("missing OpenQASM importer provenance")
+	}
+	return result, "", err
+}
+
+func decodeInstrument(ctx context.Context, raw []byte, qubits, classicalBits int) (Instrument, error) {
+	var result Instrument
+	if e := json.Unmarshal(raw, &result); e != nil {
 		return Instrument{}, e
 	}
-	if result.Implementation != "qiskit.quantum_info.DensityMatrix" || result.Version == "" || len(result.Inputs) != 1<<(2*p.NumQubits) {
+	if result.Implementation != "qiskit.quantum_info.DensityMatrix" || result.Version == "" || len(result.Inputs) != 1<<(2*qubits) {
 		return Instrument{}, fmt.Errorf("invalid instrument provenance or input basis")
 	}
-	dim := 1 << p.NumQubits
+	dim := 1 << qubits
 	for _, input := range result.Inputs {
 		trace := 0.
 		if len(input) < 1 || len(input) > 1<<classicalBits {

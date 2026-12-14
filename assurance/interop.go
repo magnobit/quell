@@ -71,7 +71,7 @@ func ExportInterop(ctx context.Context, source string, bindings map[string]float
 	if p.NumQubits > 3 || len(p.Ops) > 128 {
 		return reject("resource_limit", 0, fmt.Errorf("Stage 7A supports at most 3 qubits and 128 top-level operations"))
 	}
-	if len(c.Observables) > 0 || len(p.Host) > 0 || len(p.Funcs) > 0 || p.NoiseDepolarizing != 0 || p.NoiseAmplitudeDamping != 0 || p.NoisePhaseDamping != 0 || p.NoiseBitFlip != 0 || p.NoiseReadout != 0 {
+	if len(c.Observables) > 0 || len(p.Host) > 0 || len(p.Funcs) > 0 || ir.HasNoise(p) {
 		r.Features["program_metadata"] = "rejected"
 		return reject("unsupported_operation", 0, fmt.Errorf("host programs, observables and noise are outside Stage 7A"))
 	}

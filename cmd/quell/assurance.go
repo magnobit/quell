@@ -33,7 +33,7 @@ func decodeAssurance(reader io.Reader) (assurance.Request, error) {
 	return r, nil
 }
 func newAssuranceCmd() *cobra.Command {
-	return &cobra.Command{Use: "assure <request.json>", SilenceUsage: true, Short: "Bounded Stage 5 verification, replay, resource and strategy evidence", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+	c := &cobra.Command{Use: "assure <request.json>", SilenceUsage: true, Short: "Bounded Stage 5 verification, replay, resource and strategy evidence", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		file, e := os.Open(args[0])
 		if e != nil {
 			return e
@@ -59,6 +59,8 @@ func newAssuranceCmd() *cobra.Command {
 		}
 		return nil
 	}}
+	c.AddCommand(newReceiptCmd())
+	return c
 }
 func registerAssurance(mux *http.ServeMux) {
 	mux.HandleFunc("OPTIONS /assurance", func(w http.ResponseWriter, r *http.Request) { portableHeaders(w); w.WriteHeader(http.StatusNoContent) })

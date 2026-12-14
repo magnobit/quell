@@ -31,7 +31,7 @@ func RunIonQ(cfg *config.IonQConfig, qasm3 string, numQubits int) (*RunResult, e
 	if shots == 0 {
 		shots = 1024
 	}
-	qubits, gates, err := toIonQQIS(qasm3, numQubits)
+	qubits, gates, meas, err := toIonQQIS(qasm3, numQubits)
 	if err != nil {
 		return nil, fmt.Errorf("ionq: %w", err)
 	}
@@ -51,7 +51,7 @@ func RunIonQ(cfg *config.IonQConfig, qasm3 string, numQubits int) (*RunResult, e
 		return nil, fmt.Errorf("ionq: %w", err)
 	}
 
-	counts, err := ionqResults(base, cfg.APIKey, jobID, shots, qubits)
+	counts, err := ionqResults(base, cfg.APIKey, jobID, shots, max(numQubits, 1), meas)
 	if err != nil {
 		return nil, fmt.Errorf("ionq: results: %w", err)
 	}
@@ -174,7 +174,7 @@ func ionqFailureText(raw json.RawMessage) string {
 // of the qubit register where bit i corresponds to qubit i (LSB = qubit 0).
 // We render qubit i at bitstring position i to match the convention used
 // elsewhere in this package (ibm.go, google.go): position 0 = qubit 0.
-func ionqResults(base, apiKey, jobID string, shots, numQubits int) (map[string]int, error) {
+func ionqResults(base, apiKey, jobID string, shots, numQubits int, meas []ionqMeasure) (map[string]int, error) {
 	url := fmt.Sprintf("%s/jobs/%s/results/probabilities", base, jobID)
 	resp, err := ionqDo("GET", url, apiKey, nil)
 	if err != nil {
@@ -182,16 +182,21 @@ func ionqResults(base, apiKey, jobID string, shots, numQubits int) (map[string]i
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(resp.Body)
-	counts, err := ionqCounts(raw, shots, numQubits)
+	counts, err := ionqCounts(raw, shots, numQubits, meas)
 	if err != nil {
 		return nil, fmt.Errorf("decode results: %w (body: %s)", err, string(raw))
 	}
 	return counts, nil
 }
 
-// ionqCounts converts IonQ's probability map into shot counts.
-// Keys are decimal states where bit i is qubit i, so 0 is 00 and 3 is 11.
-func ionqCounts(raw []byte, shots, numQubits int) (map[string]int, error) {
+// ionqCounts converts IonQ's probability map into shot counts keyed by the
+// circuit's classical register, bit 0 rightmost, as every other backend and
+// the SDKs report them. IonQ keys are decimal states where bit i is qubit i;
+// meas says which classical bit each measured qubit lands in. Classical bits
+// no qubit was measured into read 0, and unmeasured qubits are dropped. The
+// width is max(numQubits, highest classical bit + 1). A nil meas means
+// c[i] = q[i] for every qubit.
+func ionqCounts(raw []byte, shots, numQubits int, meas []ionqMeasure) (map[string]int, error) {
 	var probs map[string]float64
 	if err := json.Unmarshal(raw, &probs); err != nil {
 		return nil, err
@@ -200,21 +205,31 @@ func ionqCounts(raw []byte, shots, numQubits int) (map[string]int, error) {
 		return nil, fmt.Errorf("probability map is empty")
 	}
 
+	if meas == nil {
+		for q := 0; q < numQubits; q++ {
+			meas = append(meas, ionqMeasure{Qubit: q, Cbit: q})
+		}
+	}
+	width := max(numQubits, 1)
+	for _, m := range meas {
+		width = max(width, m.Cbit+1)
+	}
 	counts := make(map[string]int, len(probs))
 	for stateStr, p := range probs {
 		state, err := strconv.ParseInt(stateStr, 10, 64)
 		if err != nil {
 			continue
 		}
-		bits := make([]byte, numQubits)
-		for i := 0; i < numQubits; i++ {
-			if state&(1<<uint(i)) != 0 {
-				bits[i] = '1'
-			} else {
-				bits[i] = '0'
+		bits := make([]byte, width)
+		for i := range bits {
+			bits[i] = '0'
+		}
+		for _, m := range meas {
+			if state&(1<<uint(m.Qubit)) != 0 {
+				bits[width-1-m.Cbit] = '1'
 			}
 		}
-		counts[string(bits)] = int(math.Round(p * float64(shots)))
+		counts[string(bits)] += int(math.Round(p * float64(shots)))
 	}
 	if len(counts) == 0 {
 		return nil, fmt.Errorf("probability map has no numeric states")

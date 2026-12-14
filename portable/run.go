@@ -71,7 +71,7 @@ func Run(ctx context.Context, source string, target Target) (*Execution, error) 
 // RunPlan revalidates the selected variant against the current compiler and
 // exact source bytes. Serialized IR is never accepted as executable input.
 func RunPlan(ctx context.Context, source string, plan Plan, index int) (*Execution, error) {
-	if plan.Schema != Schema || plan.Language != compile.LanguageVersion || plan.IRSchema != ir.CanonicalVersion {
+	if plan.Schema != Schema || !compile.LanguageCompatible(plan.Language) || plan.IRSchema != ir.CanonicalVersion {
 		return nil, fmt.Errorf("incompatible portable plan schema, language or IR")
 	}
 	if index < 0 || index >= len(plan.Variants) || len(plan.Variants) > 16 {

@@ -60,14 +60,11 @@ func checkOperation(c *Compatibility, adapter *EngineContract, profile *device.P
 func acceptsGate(name string, kind ir.OpKind) bool {
 	switch name {
 	case engine.DensityMatrix:
-		return slices.Contains(fullCPU, kind) && kind != ir.OpPAR
+		return slices.Contains(fullCPU, kind)
 	case engine.TensorNetwork:
-		switch kind {
-		case ir.OpH, ir.OpX, ir.OpY, ir.OpZ, ir.OpS, ir.OpSDG, ir.OpT, ir.OpTDG, ir.OpRX, ir.OpRY, ir.OpRZ, ir.OpCNOT, ir.OpCZ, ir.OpSWAP, ir.OpCRX, ir.OpCRY, ir.OpCRZ, ir.OpMEASURE, ir.OpBARRIER:
-			return true
-		default:
-			return false
-		}
+		// Native MPS: every unitary gate; measurement is terminal only
+		// (checked by the engine), no reset or classical control.
+		return slices.Contains(fullCPU, kind) && kind != ir.OpRESET && kind != ir.OpIF
 	case engine.LocalStatevector:
 		return slices.Contains(fullCPU, kind)
 	case engine.Stabilizer:

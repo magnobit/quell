@@ -259,7 +259,9 @@ func RouteForTargetContext(ctx context.Context, p *ir.Program, tp TargetProfile,
 		copy(targets, op.MeasTargets)
 		op.MeasTargets = targets
 		for i, q := range logical {
-			if q < 0 || q >= len(layout) || targets[i] < 0 || targets[i] >= len(layout) {
+			// Classical destinations are not remapped and may exceed the
+			// qubit count (one ancilla measured into many bits).
+			if q < 0 || q >= len(layout) || targets[i] < 0 || targets[i] >= max(len(layout), p.ClassicalWidth()) {
 				return nil, nil, fmt.Errorf("invalid routed measurement operand or destination")
 			}
 		}

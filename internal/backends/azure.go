@@ -247,7 +247,11 @@ func azureJobInput(target, qasm3 string, extra map[string]string) ([]byte, [2]st
 		}
 		return []byte(qasm3), formats, nil
 	}
-	payload, err := targetfmt.Azure(target, qasm3)
+	lowered, err := lowerForHardware(qasm3)
+	if err != nil {
+		return nil, formats, fmt.Errorf("azure: %w", err)
+	}
+	payload, err := targetfmt.Azure(target, lowered)
 	if err != nil {
 		return nil, formats, fmt.Errorf("azure: %w", err)
 	}

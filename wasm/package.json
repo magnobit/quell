@@ -1,0 +1,12 @@
+{
+  "name": "@magnobit/quell",
+  "version": "0.11.0",
+  "description": "Quell quantum language in the browser and Node.js: compile, simulate, observe and optimise with no install (WebAssembly)",
+  "type": "module",
+  "main": "quell.mjs",
+  "exports": { ".": "./quell.mjs" },
+  "files": ["quell.mjs", "quell.wasm", "wasm_exec.js", "README.md"],
+  "license": "SEE LICENSE IN LICENSE",
+  "engines": { "node": ">=18" },
+  "keywords": ["quantum", "quantum-computing", "quell", "simulator", "webassembly"]
+}

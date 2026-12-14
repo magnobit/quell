@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/magnobit/quell/assurance"
@@ -18,6 +19,7 @@ import (
 	"github.com/magnobit/quell/internal/ir"
 	"github.com/magnobit/quell/internal/parser"
 	"github.com/magnobit/quell/portable"
+	"github.com/magnobit/quell/sdk"
 	"github.com/spf13/cobra"
 )
 
@@ -32,6 +34,27 @@ type sdkRequest struct {
 	Shots     int                `json:"shots,omitempty"`
 	Seed      string             `json:"seed,omitempty"`
 	TimeoutMS int                `json:"timeout_ms"`
+	// Fields for the v1.1 operations (sample, observe, gradient, minimize,
+	// state, translate). Older clients never send them.
+	Engine         string          `json:"engine,omitempty"`
+	Observables    []string        `json:"observables,omitempty"`
+	Observable     string          `json:"observable,omitempty"`
+	Method         string          `json:"method,omitempty"`
+	Wrt            []string        `json:"wrt,omitempty"`
+	Optimizer      string          `json:"optimizer,omitempty"`
+	MaxIterations  int             `json:"max_iterations,omitempty"`
+	MaxEvaluations int             `json:"max_evaluations,omitempty"`
+	LearningRate   float64         `json:"learning_rate,omitempty"`
+	Target         string          `json:"target,omitempty"`
+	Sampling       string          `json:"sampling_strategy,omitempty"`
+	Evolve         *sdk.EvolveSpec `json:"evolve,omitempty"`
+	QEC            *sdk.QECSpec    `json:"qec,omitempty"`
+	Name           string          `json:"name,omitempty"`
+	Args           map[string]any  `json:"args,omitempty"`
+	// observe_batch and kernel.
+	Batch    []map[string]float64 `json:"batch,omitempty"`
+	Points   []map[string]float64 `json:"points,omitempty"`
+	WithGrad bool                 `json:"with_gradient,omitempty"`
 }
 
 type sdkProblem struct {
@@ -98,7 +121,7 @@ func executeSDK(ctx context.Context, req sdkRequest) (any, *sdkProblem) {
 		if err != nil {
 			return problem("runtime_unavailable", err, nil)
 		}
-		return map[string]any{"language": compile.LanguageVersion, "ir": compile.IRVersion, "compiler": compile.CompilerVersion, "cli_version": version, "build": compile.BuildIdentity(), "identity": identity, "operations": []string{"validate", "compile", "convert", "run", "verify", "cpu-plan", "run-native"}, "targets": []string{"openqasm-3"}, "engines": []string{"local-statevector"}, "conversion_schema": assurance.InteropSchema}, nil
+		return map[string]any{"language": compile.LanguageVersion, "ir": compile.IRVersion, "compiler": compile.CompilerVersion, "cli_version": version, "build": compile.BuildIdentity(), "identity": identity, "operations": []string{"validate", "compile", "convert", "run", "verify", "cpu-plan", "run-native", "sample", "observe", "gradient", "minimize", "state", "translate", "library", "evolve", "qec", "observe_batch", "kernel"}, "library": sdk.LibraryNames(), "targets": []string{"openqasm-3"}, "translate_targets": sdk.Targets(), "engines": sdkEngineNames(), "conversion_schema": assurance.InteropSchema}, nil
 	case "validate":
 		c, err := parser.ParseContext(ctx, req.Source)
 		if err != nil {
@@ -177,9 +200,151 @@ func executeSDK(ctx context.Context, req sdkRequest) (any, *sdkProblem) {
 			data["execution_method"] = result.ExecutionMethod
 		}
 		return data, nil
+	case "sample", "observe", "gradient", "minimize", "state", "translate", "observe_batch", "kernel":
+		return executeSDKv11(ctx, req, problem)
+	case "evolve":
+		if req.Evolve == nil {
+			return problem("invalid_input", fmt.Errorf("evolve needs an evolve object"), nil)
+		}
+		res, err := sdk.EvolveFromSpec(ctx, *req.Evolve)
+		if err != nil {
+			return problem("invalid_input", err, nil)
+		}
+		data := map[string]any{"times": res.Times, "expectations": res.Expectations, "steps": res.Steps, "method": res.Method}
+		if len(res.Probabilities) <= 1<<sdkMaxReturnedQubits {
+			data["probabilities"] = res.Probabilities
+		}
+		return data, nil
+	case "qec":
+		if req.QEC == nil {
+			return problem("invalid_input", fmt.Errorf("qec needs a qec object"), nil)
+		}
+		data, err := sdk.QECFromSpec(ctx, *req.QEC)
+		if err != nil {
+			return problem("invalid_input", err, nil)
+		}
+		return data, nil
+	case "library":
+		c, err := sdk.Library(req.Name, req.Args)
+		if err != nil {
+			return problem("invalid_input", err, nil)
+		}
+		p, err := c.Program()
+		if err != nil {
+			return problem("invalid_input", err, nil)
+		}
+		return map[string]any{"name": req.Name, "source": p.Source(), "qubits": p.NumQubits(), "parameters": p.Params(), "observables": p.Observables()}, nil
 	default:
 		return problem("unsupported", fmt.Errorf("unsupported SDK operation %q", req.Operation), nil)
 	}
+}
+
+func sdkEngineNames() []string {
+	var out []string
+	for _, e := range sdk.Engines() {
+		out = append(out, string(e))
+	}
+	return out
+}
+
+// sdkMaxReturnedQubits bounds dense probability and amplitude payloads.
+const sdkMaxReturnedQubits = 16
+
+// executeSDKv11 serves the in-process SDK operations added in v1.1. They
+// share the public Go SDK (package sdk), so Go and Python see one behaviour.
+func executeSDKv11(ctx context.Context, req sdkRequest, problem func(string, error, any) (any, *sdkProblem)) (any, *sdkProblem) {
+	p, err := sdk.Parse(req.Source)
+	if err != nil {
+		return problem("invalid_input", err, nil)
+	}
+	classify := func(err error) (any, *sdkProblem) {
+		msg := err.Error()
+		if strings.Contains(msg, "unsupported") || strings.Contains(msg, "not supported") || strings.Contains(msg, "exceeds") || strings.Contains(msg, "limit") {
+			return problem("unsupported", err, nil)
+		}
+		return problem("invalid_input", err, nil)
+	}
+	switch req.Operation {
+	case "sample":
+		seed := int64(0)
+		if req.Seed != "" {
+			seed, err = strconv.ParseInt(req.Seed, 10, 64)
+			if err != nil || strconv.FormatInt(seed, 10) != req.Seed {
+				return problem("invalid_input", fmt.Errorf("seed must be a canonical signed int64 decimal string"), nil)
+			}
+		}
+		if req.Shots < 1 || req.Shots > 1_000_000 {
+			return problem("invalid_input", fmt.Errorf("sample requires 1..1000000 shots"), nil)
+		}
+		res, err := p.Sample(ctx, sdk.RunOptions{Shots: req.Shots, Seed: seed, Engine: sdk.Engine(req.Engine), Params: req.Bindings, Observables: req.Observables, Sampling: req.Sampling})
+		if err != nil {
+			return classify(err)
+		}
+		data := map[string]any{"counts": res.Counts, "expectations": res.Expectations, "engine": res.Engine, "seed": strconv.FormatInt(res.Seed, 10), "seed_generated": res.SeedGenerated, "method": res.Method, "qubits": p.NumQubits(), "source_hash": sdkSourceDigest(req.Source)}
+		if len(res.Probabilities) > 0 && len(res.Probabilities) <= 1<<sdkMaxReturnedQubits {
+			data["probabilities"] = res.Probabilities
+		}
+		return data, nil
+	case "observe":
+		v, err := p.Observe(ctx, req.Observable, req.Bindings, sdk.Engine(req.Engine))
+		if err != nil {
+			return classify(err)
+		}
+		return map[string]any{"observable": req.Observable, "value": v, "engine": firstNonEmpty(req.Engine, string(sdk.StateVector))}, nil
+	case "gradient":
+		g, err := p.Gradient(ctx, req.Observable, req.Bindings, req.Method, req.Wrt...)
+		if err != nil {
+			return classify(err)
+		}
+		return map[string]any{"observable": req.Observable, "gradient": g, "method": firstNonEmpty(req.Method, "auto")}, nil
+	case "minimize":
+		res, err := p.Minimize(ctx, req.Observable, req.Bindings, sdk.MinimizeOptions{Optimizer: req.Optimizer, Gradient: req.Method, MaxIterations: req.MaxIterations, MaxEvaluations: req.MaxEvaluations, LearningRate: req.LearningRate})
+		if err != nil {
+			return classify(err)
+		}
+		return map[string]any{"observable": req.Observable, "value": res.Value, "parameters": res.Params, "evaluations": res.Evaluations, "iterations": res.Iterations, "converged": res.Converged, "reason": res.Reason, "history": res.History, "optimizer": firstNonEmpty(req.Optimizer, "nelder-mead")}, nil
+	case "state":
+		if p.NumQubits() > sdkMaxReturnedQubits {
+			return problem("unsupported", fmt.Errorf("state returns at most %d qubits over the SDK transport", sdkMaxReturnedQubits), nil)
+		}
+		amp, err := p.State(ctx, req.Bindings)
+		if err != nil {
+			return classify(err)
+		}
+		pairs := make([][2]float64, len(amp))
+		for i, a := range amp {
+			pairs[i] = [2]float64{real(a), imag(a)}
+		}
+		return map[string]any{"qubits": p.NumQubits(), "amplitudes": pairs}, nil
+	case "observe_batch":
+		res, err := p.ObserveBatch(ctx, req.Observables, req.Batch, sdk.BatchOptions{Gradient: req.WithGrad, Method: req.Method, Wrt: req.Wrt, Engine: req.Engine})
+		if err != nil {
+			return classify(err)
+		}
+		data := map[string]any{"observables": req.Observables, "values": res.Values, "engine": "quell-exact"}
+		if res.CUDAQ != nil {
+			data["engine"] = "cudaq"
+			data["cudaq"] = map[string]any{"target": res.CUDAQ.Target, "version": res.CUDAQ.Version, "device": res.CUDAQ.Device}
+		}
+		if req.WithGrad {
+			data["gradients"] = res.Gradients
+			data["method"] = firstNonEmpty(req.Method, "auto")
+		}
+		return data, nil
+	case "kernel":
+		k, err := p.Kernel(ctx, req.Batch, req.Points)
+		if err != nil {
+			return classify(err)
+		}
+		return map[string]any{"kernel": k, "kind": "fidelity"}, nil
+	case "translate":
+		out, err := p.Compile(req.Target)
+		if err != nil {
+			return classify(err)
+		}
+		return map[string]any{"target": req.Target, "code": out, "source_hash": sdkSourceDigest(req.Source)}, nil
+	}
+	return problem("unsupported", fmt.Errorf("unsupported SDK operation %q", req.Operation), nil)
 }
 
 func sdkSourceDigest(source string) string {
@@ -192,7 +357,7 @@ func checkNativeCPU(p *ir.Program) error {
 	if len(p.Ops) < 2 || len(p.Ops) > 128 || p.Ops[len(p.Ops)-1].Kind != ir.OpMEASURE {
 		return fmt.Errorf("native CPU requires 2..128 operations ending in one measurement")
 	}
-	if p.NoiseDepolarizing != 0 || p.NoiseAmplitudeDamping != 0 || p.NoisePhaseDamping != 0 || p.NoiseBitFlip != 0 || p.NoiseReadout != 0 {
+	if ir.HasNoise(p) {
 		return fmt.Errorf("native CPU v1 does not admit noise")
 	}
 	for _, op := range p.Ops[:len(p.Ops)-1] {

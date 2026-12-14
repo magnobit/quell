@@ -511,6 +511,9 @@ type Result struct {
 	// caller passed 0 and the simulator chose one.
 	Seed          int64
 	SeedGenerated bool
+	// Trajectories is the number of distinct noise patterns simulated by
+	// the batched-trajectories strategy (0 otherwise).
+	Trajectories int `json:"trajectories,omitempty"`
 }
 
 // Options configures local simulation (shots, optional noise override).
@@ -524,6 +527,14 @@ type Options struct {
 	// Seed, when non-zero, seeds the RNG. Zero asks the simulator to choose
 	// a seed and record it on Result.
 	Seed int64
+	// TerminalSampling lets a circuit whose measurements all come at the
+	// end (any number, any destinations) be sampled from one evolved state
+	// instead of one trajectory per shot. The distribution is the same; the
+	// seeded sample stream is not, which is why it is opt-in.
+	TerminalSampling bool
+	// Params binds PARAM names. Only RunContextOpts reads it; the other
+	// entry points take an already-bound program.
+	Params map[string]float64
 }
 
 func resolveSeed(seed int64) (int64, bool) {
@@ -557,6 +568,43 @@ func RunContext(ctx context.Context, src string, shots int) (*Result, error) {
 		return nil, err
 	}
 	return RunProgramContext(ctx, ir.Lower(c), Options{Shots: shots})
+}
+
+// RunContextOpts is RunContext with explicit Options, for callers outside
+// this module (which cannot name ir.Program). It does not resolve imports.
+func RunContextOpts(ctx context.Context, src string, opt Options) (*Result, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	c, err := parser.ParseContext(ctx, src)
+	if err != nil {
+		return nil, err
+	}
+	if err := check.Fail(c); err != nil {
+		return nil, err
+	}
+	p := ir.Lower(c)
+	if len(opt.Params) > 0 || len(ir.UnboundParams(p)) > 0 {
+		if p, err = ir.Bind(p, opt.Params); err != nil {
+			return nil, err
+		}
+	}
+	return RunProgramContext(ctx, p, opt)
+}
+
+// MeasuredCounts returns counts keyed by the classical bits each MEASURE
+// wrote, which is what hardware and SDKs such as Qiskit report. It needs a
+// run with CaptureClassical; without one it falls back to Counts, which are
+// keyed by qubit and agree only when every qubit is measured into the
+// classical bit of the same index.
+func (r *Result) MeasuredCounts() map[string]int {
+	if r == nil {
+		return nil
+	}
+	if len(r.ClassicalCounts) > 0 {
+		return r.ClassicalCounts
+	}
+	return r.Counts
 }
 
 // RunFile parses and simulates the .quell file at path — resolving any
@@ -603,7 +651,7 @@ func RunProgramContext(ctx context.Context, p *ir.Program, opt Options) (*Result
 	}
 
 	shots := opt.Shots
-	if opt.SamplingStrategy != "" && opt.SamplingStrategy != "auto" && opt.SamplingStrategy != "linear" && opt.SamplingStrategy != "cdf" {
+	if opt.SamplingStrategy != "" && opt.SamplingStrategy != "auto" && opt.SamplingStrategy != "linear" && opt.SamplingStrategy != "cdf" && opt.SamplingStrategy != StrategyBatchedTrajectories {
 		return nil, fmt.Errorf("unsupported sampling strategy %q", opt.SamplingStrategy)
 	}
 	if shots <= 0 {
@@ -626,13 +674,24 @@ func RunProgramContext(ctx context.Context, p *ir.Program, opt Options) (*Result
 		PhaseDamping:     p.NoisePhaseDamping,
 		BitFlip:          p.NoiseBitFlip,
 		ReadoutError:     p.NoiseReadout,
+		Rules:            p.NoiseRules,
 	}
 	noise = MergeNoise(noise, opt.Noise)
 	if err := noise.Validate(); err != nil {
 		return nil, err
 	}
 
+	if opt.SamplingStrategy == StrategyBatchedTrajectories {
+		if opt.CaptureClassical {
+			return nil, fmt.Errorf("%s does not capture classical registers", StrategyBatchedTrajectories)
+		}
+		return runBatchedTrajectories(ctx, p, shots, n, noise, opt.Seed)
+	}
+
 	hasIF := opt.CaptureClassical || needsTrajectories(p.Ops)
+	if hasIF && opt.TerminalSampling && terminalOnly(ctx, p, noise) {
+		return runTerminalMeasurements(ctx, p, shots, n, noise, opt)
+	}
 	// Stochastic gate noise / IF require per-shot trajectories.
 	if hasIF || noise.GateNoise() {
 		if opt.SamplingStrategy != "" && opt.SamplingStrategy != "auto" {
@@ -826,6 +885,7 @@ func runTrajectoryShots(ctx context.Context, p *ir.Program, shots, n int, noise 
 		jointReadoutCounts = map[string]int{}
 	}
 	ops := p.Ops
+	width := p.ClassicalWidth()
 	method := MethodTrajectory
 	var prefix, workspace *StateVector
 	var record []int
@@ -843,7 +903,7 @@ func runTrajectoryShots(ctx context.Context, p *ir.Program, shots, n int, noise 
 			return nil, err
 		}
 		workspace = newExecutionState(ctx, n)
-		record = make([]int, n)
+		record = make([]int, width)
 		ops = ops[len(ops)-1:]
 	}
 	for s := 0; s < shots; s++ {
@@ -856,7 +916,7 @@ func runTrajectoryShots(ctx context.Context, p *ir.Program, shots, n int, noise 
 			clear(creg)
 		} else {
 			sv = newExecutionState(ctx, n)
-			creg = make([]int, n)
+			creg = make([]int, width)
 		}
 		for _, op := range ops {
 			if err := applyTrajectory(ctx, sv, op, creg, noise, rng, s, 0); err != nil {
@@ -872,9 +932,9 @@ func runTrajectoryShots(ctx context.Context, p *ir.Program, shots, n int, noise 
 			k = noise.ApplyReadout(k, rng)
 			counts[k] += v
 			if captureClassical {
-				bits := make([]byte, n)
+				bits := make([]byte, width)
 				for q, bit := range creg {
-					bits[n-1-q] = byte('0' + bit)
+					bits[width-1-q] = byte('0' + bit)
 				}
 				classical := string(bits)
 				classicalCounts[classical] += v

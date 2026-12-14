@@ -8,7 +8,9 @@ import (
 )
 
 func TestChannelQiskitNumericalAcceptance(t *testing.T) {
-	if e := exec.Command("python", "-c", "import qiskit").Run(); e != nil {
+	// The instrument runs python -I (no user site-packages), so probe the
+	// same interpreter mode or a user-site Qiskit turns a skip into a failure.
+	if e := exec.Command("python", "-I", "-c", "import numpy, qiskit").Run(); e != nil {
 		t.Skip("BLOCKED_EXTERNAL: Qiskit optional instrument acceptance")
 	}
 	for _, tc := range []struct {

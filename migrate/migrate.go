@@ -9,9 +9,11 @@
 package migrate
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 
+	"github.com/magnobit/quell/internal/parser"
 	"github.com/magnobit/quell/qasm"
 )
 
@@ -47,6 +49,17 @@ func IsPythonish(requestedLang, detectedLang string) bool {
 
 // ToQuell routes by language (or auto-detect) to the matching deterministic converter.
 func ToQuell(code, language string) (Result, error) {
+	r, err := toQuell(code, language)
+	if err == nil && strings.TrimSpace(r.Quell) != "" {
+		// Never hand back text the Quell parser rejects.
+		if _, perr := parser.Parse(r.Quell); perr != nil {
+			return r, fmt.Errorf("migrate: converted program is not valid Quell: %v", perr)
+		}
+	}
+	return r, err
+}
+
+func toQuell(code, language string) (Result, error) {
 	lang := strings.ToLower(strings.TrimSpace(language))
 	if lang == "" || lang == "auto" {
 		lang = DetectLang(code)

@@ -415,45 +415,90 @@ func resolveQubitArg(arg string, named map[string]int, regs map[string]QubitRegi
 func adjointInstructions(in []Instruction, line int) ([]Instruction, error) {
 	out := make([]Instruction, 0, len(in))
 	for i := len(in) - 1; i >= 0; i-- {
-		inst, ok := adjointOne(in[i])
+		seq, ok := adjointOne(in[i])
 		if !ok {
 			return nil, fmt.Errorf("line %d: adjoint is not defined for %s", line, in[i].Gate)
 		}
-		inst.Line = line
-		out = append(out, inst)
+		for _, inst := range seq {
+			inst.Line = line
+			out = append(out, inst)
+		}
 	}
 	return out, nil
 }
 
-func adjointOne(in Instruction) (Instruction, bool) {
+// negateArg returns a copy of in with argument j negated (numbers and
+// scale*param+shift expressions alike).
+func negateArg(in Instruction, js ...int) Instruction {
+	in.Args = append([]float64(nil), in.Args...)
+	in.ArgNames = append([]string(nil), in.ArgNames...)
+	n := len(in.Args)
+	scale := make([]float64, n)
+	shift := make([]float64, n)
+	for j := 0; j < n; j++ {
+		scale[j], shift[j] = 1, 0
+		if j < len(in.ArgScale) {
+			scale[j], shift[j] = in.ArgScale[j], in.ArgShift[j]
+		}
+	}
+	for _, j := range js {
+		in.Args[j] = -in.Args[j]
+		scale[j], shift[j] = -scale[j], -shift[j]
+	}
+	symbolic := false
+	for j := 0; j < n; j++ {
+		if j < len(in.ArgNames) && in.ArgNames[j] != "" {
+			symbolic = true
+		}
+	}
+	if symbolic && !plainArgs(scale, shift) {
+		in.ArgScale, in.ArgShift = scale, shift
+	} else {
+		in.ArgScale, in.ArgShift = nil, nil
+	}
+	return in
+}
+
+// adjointOne returns the instructions implementing in^dagger (exactly,
+// including global phase).
+func adjointOne(in Instruction) ([]Instruction, bool) {
+	one := func(x Instruction) ([]Instruction, bool) { return []Instruction{x}, true }
 	switch in.Gate {
-	case "H", "X", "Y", "Z", "CNOT", "CZ", "SWAP", "BARRIER":
-		return in, true
-	case "S":
-		in.Gate = "SDG"
-		return in, true
-	case "SDG":
-		in.Gate = "S"
-		return in, true
-	case "T":
-		in.Gate = "TDG"
-		return in, true
-	case "TDG":
-		in.Gate = "T"
-		return in, true
-	case "RX", "RY", "RZ", "P":
+	case "H", "X", "Y", "Z", "CNOT", "CZ", "CY", "CH", "SWAP", "CCX", "CSWAP", "MCX", "MCZ", "BARRIER":
+		return one(in)
+	case "S", "SDG", "T", "TDG", "SX", "SXDG":
+		in.Gate = map[string]string{"S": "SDG", "SDG": "S", "T": "TDG", "TDG": "T", "SX": "SXDG", "SXDG": "SX"}[in.Gate]
+		return one(in)
+	case "RX", "RY", "RZ", "P", "CRX", "CRY", "CRZ", "CP", "RXX", "RYY", "RZZ":
 		if len(in.Args) != 1 {
-			return in, false
+			return nil, false
 		}
-		if len(in.ArgNames) > 0 && in.ArgNames[0] != "" {
-			return in, false
+		return one(negateArg(in, 0))
+	case "U":
+		// U(theta, phi, lambda)^dagger = U(-theta, -lambda, -phi)
+		if len(in.Args) != 3 {
+			return nil, false
 		}
-		args := append([]float64(nil), in.Args...)
-		args[0] = -args[0]
-		in.Args = args
-		return in, true
+		out := negateArg(in, 0, 1, 2)
+		swap := func(xs []float64) {
+			if len(xs) == 3 {
+				xs[1], xs[2] = xs[2], xs[1]
+			}
+		}
+		swap(out.Args)
+		swap(out.ArgScale)
+		swap(out.ArgShift)
+		if len(out.ArgNames) == 3 {
+			out.ArgNames[1], out.ArgNames[2] = out.ArgNames[2], out.ArgNames[1]
+		}
+		return one(out)
+	case "ISWAP":
+		// ISWAP^2 = Z(x)Z, so ISWAP^dagger = ISWAP^3: Z on both, then ISWAP.
+		z0 := Instruction{Gate: "Z", Qubits: []int{in.Qubits[0]}, Line: in.Line}
+		z1 := Instruction{Gate: "Z", Qubits: []int{in.Qubits[1]}, Line: in.Line}
+		return []Instruction{z0, z1, in}, true
 	default:
-		return in, false
+		return nil, false
 	}
 }
 

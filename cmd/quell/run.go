@@ -106,6 +106,7 @@ Local noise models: --noise depolarizing=0.01 (also NOISE in source).`,
 	f.String("google-processor", "", "Google Quantum processor, e.g. rainbow, weber")
 	f.String("google-key-file", "", "path to Google service account JSON key file")
 	f.Int("google-shots", 0, "shots for Google Quantum Engine")
+	f.String("google-qubits", "", "optional starting GridQubits for circuit qubits 0,1,..., e.g. 4_5,4_6 (default: placed and routed from the processor's device spec)")
 
 	f.String("rigetti-api-key", "", "Rigetti QCS API key (env RIGETTI_API_KEY)")
 	f.String("rigetti-device", "", "Rigetti device, e.g. Aspen-M-3")
@@ -160,6 +161,9 @@ func applyRunFlags(cmd *cobra.Command, cfg *config.Config, backendOverride strin
 	cfg.Google.Processor = resolveStr(cmd, "google-processor", "", cfg.Google.Processor)
 	cfg.Google.KeyFile = resolveStr(cmd, "google-key-file", "GOOGLE_APPLICATION_CREDENTIALS", cfg.Google.KeyFile)
 	cfg.Google.Shots = resolveInt(cmd, "google-shots", cfg.Google.Shots)
+	if q := resolveStr(cmd, "google-qubits", "", ""); q != "" {
+		cfg.Google.Qubits = strings.Split(q, ",")
+	}
 
 	cfg.Rigetti.APIKey = resolveStr(cmd, "rigetti-api-key", "RIGETTI_API_KEY", cfg.Rigetti.APIKey)
 	cfg.Rigetti.Device = resolveStr(cmd, "rigetti-device", "", cfg.Rigetti.Device)

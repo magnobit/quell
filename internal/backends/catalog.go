@@ -36,7 +36,7 @@ func Catalog() []CatalogEntry {
 		{ID: "local", Label: "Local simulator", ExecutionModel: estimate.ExecSimulation, Status: "live", Description: "Quell CLI statevector / shot preview"},
 		{ID: "ibm", Label: "IBM Quantum", ExecutionModel: estimate.ExecGate, Status: "live", Qubits: 127, Description: "Superconducting QPUs via Qiskit Runtime"},
 		{ID: "aws", Label: "AWS Braket", ExecutionModel: estimate.ExecGate, Status: "live", Description: "Multi-vendor gate hardware via Braket"},
-		{ID: "google", Label: "Google Quantum Engine", ExecutionModel: estimate.ExecGate, Status: "live", Description: "Google superconducting processors"},
+		{ID: "google", Label: "Google Quantum Engine", ExecutionModel: estimate.ExecGate, Status: "live", Description: "Google superconducting processors (partner access): CZ + PhasedXZ, placed and routed from the processor's device spec; validated offline with cirq-google, not yet run live"},
 		{ID: "rigetti", Label: "Rigetti QCS", ExecutionModel: estimate.ExecGate, Status: "live", Description: "Rigetti superconducting via QCS"},
 		{ID: "ionq", Label: "IonQ Cloud", ExecutionModel: estimate.ExecGate, Status: "live", Qubits: 36, Description: "Trapped-ion hardware"},
 		{ID: "azure", Label: "Azure Quantum", ExecutionModel: estimate.ExecGate, Status: "live", Description: "Microsoft marketplace targets (IonQ, Quantinuum, ...)"},

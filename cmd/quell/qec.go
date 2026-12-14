@@ -35,7 +35,7 @@ func decodeQEC(reader io.Reader) (qec.Request, error) {
 	return request, nil
 }
 func newQECCmd() *cobra.Command {
-	return &cobra.Command{Use: "qec <inspect|run|decode|compare|reference|differential|lock|replay|benchmark|regression|resources|resources-replay|sweep|sweep-replay|assure|assurance-replay|profile> <request.json>", Short: "Bounded QEC experiments, assurance, profiles and assumed FT resources", Args: cobra.ExactArgs(2), SilenceUsage: true, RunE: func(cmd *cobra.Command, args []string) (runErr error) {
+	return &cobra.Command{Use: "qec <inspect|run|decode|compare|reference|differential|lock|replay|benchmark|regression|resources|resources-replay|sweep|sweep-replay|assure|assurance-replay|profile|certify|certificate-replay> <request.json>", Short: "Bounded QEC experiments, assurance, certificates, profiles and assumed FT resources", Args: cobra.ExactArgs(2), SilenceUsage: true, RunE: func(cmd *cobra.Command, args []string) (runErr error) {
 		switch args[0] {
 		case "sweep", "sweep-replay", "assure", "assurance-replay", "profile":
 			cmd.SilenceErrors = true
@@ -48,6 +48,9 @@ func newQECCmd() *cobra.Command {
 					}{"quell-qec-error-v1", qecErrorCode(args[0], runErr), runErr.Error()})
 				}
 			}()
+		}
+		if args[0] == "certify" || args[0] == "certificate-replay" {
+			return runCertificate(cmd, args[0], args[1])
 		}
 		file, e := os.Open(args[1])
 		if e != nil {
@@ -132,4 +135,44 @@ func qecErrorCode(action string, e error) string {
 		return "UNSUPPORTED_REQUEST"
 	}
 	return "REQUEST_REJECTED"
+}
+
+// certificateRequest is the JSON body of quell qec certify / certificate-replay.
+type certificateRequest struct {
+	Schema      string                 `json:"schema"`
+	Record      *qec.ShotRecord        `json:"record"`
+	Request     qec.CertificateRequest `json:"request"`
+	Certificate *qec.Certificate       `json:"certificate,omitempty"`
+}
+
+func runCertificate(cmd *cobra.Command, action, path string) error {
+	raw, err := readLimitedFile(path, 256<<20)
+	if err != nil {
+		return err
+	}
+	var body certificateRequest
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&body); err != nil {
+		return err
+	}
+	if body.Schema != "quell-qec-certificate-request-v1" {
+		return fmt.Errorf("expected schema quell-qec-certificate-request-v1")
+	}
+	if action == "certificate-replay" {
+		if body.Certificate == nil {
+			return fmt.Errorf("certificate-replay needs a certificate")
+		}
+		if err := qec.ReplayCertificate(body.Certificate, body.Record, body.Request); err != nil {
+			return err
+		}
+		return json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]any{"schema": "quell-qec-certificate-replay-v1", "status": "REPLAYED", "checksum": body.Certificate.Checksum})
+	}
+	c, err := qec.Certify(body.Record, body.Request)
+	if err != nil {
+		return err
+	}
+	enc := json.NewEncoder(cmd.OutOrStdout())
+	enc.SetIndent("", "  ")
+	return enc.Encode(c)
 }
