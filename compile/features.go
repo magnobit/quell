@@ -6,8 +6,8 @@ package compile
 // The in-tree binary string and the published wrapper tag are different
 // on purpose until a release unifies them.
 const (
-	ModuleTag        = "v1.2.0"
-	PublishedWrapper = "v0.0.6"
+	ModuleTag        = "v1.3.0"
+	PublishedWrapper = "v0.1.0"
 	InTreeBinary     = "0.0.9"
 )
 
