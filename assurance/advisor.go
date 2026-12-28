@@ -46,7 +46,19 @@ func sourceID(s string) string { return fmt.Sprintf("sha256:%x", sha256.Sum256([
 func host() string {
 	return fmt.Sprintf("%s; GOMAXPROCS=%s; OPENBLAS_NUM_THREADS=%s; OMP_NUM_THREADS=%s", os.Getenv("PROCESSOR_IDENTIFIER"), os.Getenv("GOMAXPROCS"), os.Getenv("OPENBLAS_NUM_THREADS"), os.Getenv("OMP_NUM_THREADS"))
 }
+
+// calibrationTarget spells out the defaults, so that a benchmark and a later
+// question about the same execution have the same identity.
+func calibrationTarget(target portable.Target) portable.Target {
+	target = withoutDefaultDevice(target)
+	if target.Engine == "" {
+		target.Engine = engine.LocalStatevector
+	}
+	return target
+}
+
 func PerfAdvisor(ctx context.Context, source string, target portable.Target, gradient bool, calibration *Benchmark) (Advice, error) {
+	target = calibrationTarget(target)
 	if target.Shots == 0 {
 		target.Shots = 1000
 	}
@@ -84,9 +96,6 @@ func PerfAdvisor(ctx context.Context, source string, target portable.Target, gra
 		}
 		name := target.Engine
 		runtimeHash := ""
-		if name == "" {
-			name = "local-statevector"
-		}
 		protocol, prefix := "quell-assurance-batched-v2", "prepared:"
 		version := compile.BuildIdentity().PinnedCompiler()
 		if name != "local-statevector" {
@@ -119,11 +128,12 @@ func PerfAdvisor(ctx context.Context, source string, target portable.Target, gra
 					return out, nil
 				}
 				runtimeHash, _ = digest(environment)
-			}
-			python, e := engine.InstalledPythonVersion(ctx)
-			if e != nil || calibration.Python != python {
-				out.Notes = append(out.Notes, "Python interpreter calibration mismatch")
-				return out, nil
+				// Only these engines run in Python; the native ones record none.
+				python, e := engine.InstalledPythonVersion(ctx)
+				if e != nil || calibration.Python != python {
+					out.Notes = append(out.Notes, "Python interpreter calibration mismatch")
+					return out, nil
+				}
 			}
 		}
 		targetID, _ := digest(target)
@@ -147,6 +157,7 @@ func PerfAdvisor(ctx context.Context, source string, target portable.Target, gra
 // BenchmarkPrepared measures existing bound prepared execution, not a new
 // simulator. Source/parameters/seed and timing contract identify calibration.
 func BenchmarkPrepared(ctx context.Context, source string, target portable.Target) (Benchmark, error) {
+	target = calibrationTarget(target)
 	out := Benchmark{Schema: bench.SchemaV2, Protocol: "quell-assurance-batched-v2", Go: runtime.Version(), OS: runtime.GOOS, Arch: runtime.GOARCH, CPUs: runtime.NumCPU(), Hardware: host(), Timing: "1 warmup, 5 batches each >=8 calls and >=5ms, cap 200000; per-call bound prepared execution including fresh state and sampling; separate phase batches measure compile/prepare/bind, evolution with allocation and sampling from a prepared state; phases are independent, not additive", Measured: time.Now().UTC().Format(time.RFC3339Nano), GPU: "BLOCKED_EXTERNAL"}
 	if target.OptimizationLevel != "" && target.OptimizationLevel != "O0" {
 		return out, fmt.Errorf("prepared calibration does not execute selected optimization levels; use AutoPilot runtime candidate measurements")

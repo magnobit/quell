@@ -35,7 +35,10 @@ func newAnnealCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			cfg := loadConfigFrom(configPath)
+			cfg, err := loadConfigFrom(configPath)
+			if err != nil {
+				return err
+			}
 			if shots > 0 {
 				cfg.DWave.Shots = shots
 			}
