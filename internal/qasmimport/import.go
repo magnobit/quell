@@ -39,9 +39,12 @@ var (
 	gateDefRe   = regexp.MustCompile(`(?i)^gate\s+`)
 	whileHeadRe = regexp.MustCompile(`(?i)^while\s*\(\s*(.+?)\s*\)\s*(.*)$`)
 	// OpenQASM 3: for i in [0:4] { … }  (end exclusive in some dialects — we treat as inclusive lo..hi-1 if hi>lo, else lo..hi)
-	inputAngleRe = regexp.MustCompile(`(?i)^input\s+(?:float|angle)(?:\s*\[\s*\d+\s*\])?\s+([A-Za-z_]\w*)\s*;?\s*$`)
-	forHeadRe    = regexp.MustCompile(`(?i)^for\s+(?:u?int(?:\s*\[\s*\d+\s*\])?\s+)?(\w+)\s+in\s*\[\s*(\d+)\s*:\s*(\d+)\s*\]\s*(.*)$`)
-	switchHeadRe = regexp.MustCompile(`(?i)^switch\s*\(\s*(.+?)\s*\)\s*(.*)$`)
+	inputAngleRe       = regexp.MustCompile(`(?i)^input\s+(?:float|angle)(?:\s*\[\s*\d+\s*\])?\s+([A-Za-z_]\w*)\s*;?\s*$`)
+	forHeadRe          = regexp.MustCompile(`(?i)^for\s+(?:u?int(?:\s*\[\s*\d+\s*\])?\s+)?(\w+)\s+in\s*\[\s*(\d+)\s*:\s*(\d+)\s*\]\s*(.*)$`)
+	bodyMeasureRe      = regexp.MustCompile(`(?i)^(\w+\s*\[\s*\d+\s*\])\s*=\s*measure\s+(\w+\s*\[\s*\d+\s*\])$`)
+	bodyMeasureArrowRe = regexp.MustCompile(`(?i)^measure\s+(\w+\s*\[\s*\d+\s*\])\s*->\s*(\w+\s*\[\s*\d+\s*\])$`)
+	quellWhileRe       = regexp.MustCompile(`^for int quell_while in \[0:(\d+)\] \{ if (\(.*\}) \}$`)
+	switchHeadRe       = regexp.MustCompile(`(?i)^switch\s*\(\s*(.+?)\s*\)\s*(.*)$`)
 )
 
 // Result holds Quell output plus soft warnings for unsupported / skipped lines.
@@ -489,6 +492,13 @@ func convert(src string, addDefaultMeasurement bool) (Result, error) {
 			continue
 		}
 
+		// Quell's own bounded loop: "for int quell_while in [0:n-1] { if (…) { … } }"
+		loopMax := 0
+		if m := quellWhileRe.FindStringSubmatch(line); m != nil {
+			last, _ := strconv.Atoi(m[1])
+			loopMax, line = last+1, "while "+m[2]
+		}
+
 		// while (…) { … } → Quell WHILE … MAX n (default 32)
 		if m := matchCondHead("while", line); m != nil {
 			cbit, eq, ok, msg := parseCond(m[1])
@@ -509,15 +519,17 @@ func convert(src string, addDefaultMeasurement bool) (Result, error) {
 				continue
 			}
 			i = next
-			quellBody := bodyLinesToQuell(lineNum, bodies, qubitIndex, regs, warn)
+			quellBody := bodyLinesToQuell(lineNum, bodies, qubitIndex, regs, cregBase, warn)
 			if len(quellBody) == 0 {
 				warn(lineNum, "while body empty or unsupported")
 				pendingElse.armed = false
 				continue
 			}
-			const maxDefault = 32
-			warn(lineNum, fmt.Sprintf("OpenQASM while has no MAX — importing as WHILE … MAX %d (Quell requires a bound)", maxDefault))
-			fmt.Fprintf(&out, "WHILE c[%d]==%d MAX %d {\n", cbit, eq, maxDefault)
+			if loopMax == 0 {
+				loopMax = 32
+				warn(lineNum, fmt.Sprintf("OpenQASM while has no MAX — importing as WHILE … MAX %d (Quell requires a bound)", loopMax))
+			}
+			fmt.Fprintf(&out, "WHILE c[%d]==%d MAX %d {\n", cbit, eq, loopMax)
 			for _, g := range quellBody {
 				fmt.Fprintf(&out, "  %s\n", g)
 			}
@@ -554,7 +566,7 @@ func convert(src string, addDefaultMeasurement bool) (Result, error) {
 			i = next
 			for v := lo; v <= endInclusive; v++ {
 				expanded := expandLoopVarLines(bodies, varName, v)
-				quellBody := bodyLinesToQuell(lineNum, expanded, qubitIndex, regs, warn)
+				quellBody := bodyLinesToQuell(lineNum, expanded, qubitIndex, regs, cregBase, warn)
 				for _, g := range quellBody {
 					out.WriteString(g + "\n")
 					sawGate = true
@@ -647,7 +659,7 @@ func convert(src string, addDefaultMeasurement bool) (Result, error) {
 			}
 			fmt.Fprintf(&out, "SWITCH c[%d] {\n", cbit)
 			for _, arm := range arms {
-				quellBody := bodyLinesToQuell(lineNum, arm.body, qubitIndex, regs, warn)
+				quellBody := bodyLinesToQuell(lineNum, arm.body, qubitIndex, regs, cregBase, warn)
 				if arm.def {
 					out.WriteString("  DEFAULT:\n")
 				} else {
@@ -1132,7 +1144,7 @@ func stripQASMSourceComments(src string) string {
 	return b.String()
 }
 
-func bodyLinesToQuell(lineNum int, bodies []string, qubitIndex map[string]int, regs map[string]int, warn func(int, string)) []string {
+func bodyLinesToQuell(lineNum int, bodies []string, qubitIndex, regs, cregBase map[string]int, warn func(int, string)) []string {
 	var out []string
 	for _, bodyLine := range bodies {
 		bodyLine = strings.TrimSpace(strings.TrimSuffix(bodyLine, ";"))
@@ -1145,6 +1157,29 @@ func bodyLinesToQuell(lineNum int, bodies []string, qubitIndex map[string]int, r
 			strings.HasPrefix(lower, "while ") || strings.HasPrefix(lower, "while(") ||
 			strings.HasPrefix(lower, "for ") || strings.HasPrefix(lower, "switch ") || strings.HasPrefix(lower, "switch(") {
 			warn(lineNum, "nested control flow in body not imported: "+bodyLine)
+			continue
+		}
+		// One qubit into one classical bit, in either spelling.
+		mq, mc := "", ""
+		if mm := bodyMeasureRe.FindStringSubmatch(bodyLine); mm != nil {
+			mc, mq = mm[1], mm[2]
+		} else if mm := bodyMeasureArrowRe.FindStringSubmatch(bodyLine); mm != nil {
+			mq, mc = mm[1], mm[2]
+		}
+		if mq != "" {
+			qs, err := resolveQubits(mq, qubitIndex, regs)
+			open := strings.Index(mc, "[")
+			base, known := cregBase[strings.TrimSpace(mc[:open])]
+			if err != nil || len(qs) != 1 || !known {
+				warn(lineNum, "unsupported body stmt: "+bodyLine)
+				continue
+			}
+			bit, _ := strconv.Atoi(strings.Trim(mc[open:], "[] "))
+			if bit += base; bit == qs[0] {
+				out = append(out, fmt.Sprintf("MEASURE %d", bit))
+			} else {
+				out = append(out, fmt.Sprintf("MEASURE %d -> c[%d]", qs[0], bit))
+			}
 			continue
 		}
 		gm := matchGateCall(bodyLine)

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"math"
 	"regexp"
-	"strings"
 	"time"
 
 	"github.com/magnobit/quell/device"
@@ -144,8 +143,7 @@ func ExportInterop(ctx context.Context, source string, bindings map[string]float
 	if err != nil {
 		return reject("export", 0, err)
 	}
-	r.QASM = strings.Replace(out, "OPENQASM 3;\n", "OPENQASM 3;\ninclude \"stdgates.inc\";\n", 1)
-	r.QASM = interopBitCondition.ReplaceAllStringFunc(r.QASM, func(condition string) string {
+	r.QASM = interopBitCondition.ReplaceAllStringFunc(out, func(condition string) string {
 		fields := interopBitCondition.FindStringSubmatch(condition)
 		r.Features["bit_condition_literal"] = "lowered"
 		literal := "false"
