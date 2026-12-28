@@ -191,6 +191,8 @@ ibm:
 
 Quell exchanges the API key for an IAM token, reads the backend's basis gates and coupling map, rewrites the circuit into its native `rz`/`sx`/`x`/`cz` gates (trivial layout, no routing: two-qubit gates must act on coupled qubits), submits it as OpenQASM 3 to IBM Quantum Platform (Sampler V2), and polls until complete. Results are printed as a measurement histogram.
 
+Hardware queues can take hours. Quell follows a submitted job on any provider for up to 24 hours; set `QUELL_POLL_TIMEOUT` (for example `72h` or `30m`) to change that. When the wait ends the provider's job may still be running: Quell does not cancel it.
+
 ### AWS Braket
 
 ```yaml
