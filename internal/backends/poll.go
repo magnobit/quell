@@ -4,18 +4,32 @@ package backends
 
 import (
 	"fmt"
+	"os"
 	"time"
 )
 
 // pollInterval / pollTimeout bound every provider status loop. Tests may
-// shorten them; live jobs default to a 30-minute ceiling so a stuck QPU
-// cannot pin a worker. A timeout never claims the provider cancelled.
+// shorten them. Hardware queues can last many hours and a job left behind
+// still runs and is charged, so the wait is a day unless QUELL_POLL_TIMEOUT
+// (a Go duration, such as 48h or 30m) says otherwise. A timeout never claims
+// the provider cancelled.
 var (
-	pollInterval         = 4 * time.Second
-	pollTimeout          = 30 * time.Minute
-	pollTransientRetries = 3
-	pollRateLimitRetries = 3
+	pollInterval = 4 * time.Second
+	pollTimeout  = pollTimeoutFrom(os.Getenv("QUELL_POLL_TIMEOUT"))
+	// Checks that may fail in a row, with growing pauses: about nine minutes
+	// of a provider being unreachable or refusing us for asking too often.
+	pollTransientRetries = 20
+	pollRateLimitRetries = 20
 )
+
+const defaultPollTimeout = 24 * time.Hour
+
+func pollTimeoutFrom(v string) time.Duration {
+	if d, err := time.ParseDuration(v); err == nil && d > 0 {
+		return d
+	}
+	return defaultPollTimeout
+}
 
 type pollTick struct {
 	Done    bool
@@ -25,7 +39,8 @@ type pollTick struct {
 }
 
 func pollUntil(provider, jobID string, tick func() (pollTick, error)) error {
-	deadline := time.Now().Add(pollTimeout)
+	started := time.Now()
+	deadline := started.Add(pollTimeout)
 	transients := 0
 	rateLimits := 0
 	for {
@@ -51,7 +66,7 @@ func pollUntil(provider, jobID string, tick func() (pollTick, error)) error {
 				if transients > pollTransientRetries {
 					return err
 				}
-				sleepPoll(pollInterval)
+				sleepPoll(pollBackoff(transients))
 				continue
 			default:
 				return err
@@ -79,12 +94,21 @@ func pollUntil(provider, jobID string, tick func() (pollTick, error)) error {
 			status = "pending"
 		}
 		fmt.Printf("\r  %s job status: %-12s", provider, status)
-		sleepPoll(pollInterval)
+		sleepPoll(pollPause(time.Since(started)))
 	}
 }
 
+// pollPause is the time to the next check: short while a quick job may finish,
+// longer once the job has been queued for a while.
+func pollPause(waited time.Duration) time.Duration {
+	if waited > 10*time.Minute && pollInterval < 30*time.Second {
+		return 30 * time.Second
+	}
+	return pollInterval
+}
+
 func pollBackoff(attempt int) time.Duration {
-	d := pollInterval * time.Duration(1<<uint(attempt-1))
+	d := pollInterval * time.Duration(1<<uint(min(attempt-1, 3)))
 	if d > 30*time.Second {
 		return 30 * time.Second
 	}
