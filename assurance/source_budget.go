@@ -22,6 +22,7 @@ type SourceErrorModel struct {
 // The floating-point envelope is conditional on the stated arithmetic model;
 // it is not a machine-checked certificate or a physical-noise assertion.
 func ErrorBudgetForSource(ctx context.Context, source string, target portable.Target, request ErrorRequest) (ErrorReport, error) {
+	target = withoutDefaultDevice(target)
 	for _, v := range []float64{request.FailureProbability, request.ObservableL1, request.RequestedAbsoluteError, request.FiniteDifferenceStep, request.ThirdDerivativeBound, request.EvaluationAbsoluteBound, request.ApproximationBound, request.NoiseBiasBound} {
 		if !finite(v) || v < 0 {
 			return ErrorReport{}, fmt.Errorf("source error bounds must be finite and nonnegative")

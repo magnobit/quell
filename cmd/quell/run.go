@@ -57,7 +57,10 @@ Local noise models: --noise depolarizing=0.01 (also NOISE in source).`,
 				return err
 			}
 
-			cfg := loadConfigFrom(configPath)
+			cfg, err := loadConfigFrom(configPath)
+			if err != nil {
+				return err
+			}
 			applyRunFlags(cmd, cfg, backendOverride)
 			if err := applySetFlags(cfg, setFlags); err != nil {
 				return err

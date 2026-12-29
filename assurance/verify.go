@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"math"
 	"math/cmplx"
+	"slices"
+	"strings"
 
 	"github.com/magnobit/quell/internal/check"
 	"github.com/magnobit/quell/internal/ir"
@@ -68,12 +70,18 @@ func bound(ctx context.Context, source string, parameters map[string]float64) (*
 		if math.IsNaN(v) || math.IsInf(v, 0) {
 			return nil, fmt.Errorf("non-finite parameter %s", k)
 		}
-		found := false
-		for _, n := range p.Params {
-			found = found || n == k
+		// Names match as in ir.Bind and portable execution: exactly, or else
+		// ignoring case.
+		if slices.Contains(p.Params, k) {
+			continue
 		}
-		if !found {
+		if !slices.ContainsFunc(p.Params, func(n string) bool { return strings.EqualFold(n, k) }) {
 			return nil, fmt.Errorf("unknown parameter %s", k)
+		}
+		for other := range parameters {
+			if other != k && strings.EqualFold(other, k) {
+				return nil, fmt.Errorf("duplicate parameter %s", k)
+			}
 		}
 	}
 	return ir.Bind(p, parameters)

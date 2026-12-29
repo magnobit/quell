@@ -19,9 +19,7 @@ func BenchmarkExecution(ctx context.Context, source string, target portable.Targ
 }
 
 func BenchmarkPortable(ctx context.Context, source string, target portable.Target) (Benchmark, error) {
-	if target.Engine == "" {
-		target.Engine = "local-statevector"
-	}
+	target = calibrationTarget(target)
 	out := Benchmark{Schema: bench.SchemaV2, Protocol: "quell-assurance-portable-v1", Go: runtime.Version(), OS: runtime.GOOS, Arch: runtime.GOARCH, CPUs: runtime.NumCPU(), Hardware: host(), Timing: "1 warmup and 5 single portable requests; population std; includes parsing/checking, lowering, owned CPU process startup/imports, execution and sampling; only exposed phases recorded", Measured: time.Now().UTC().Format(time.RFC3339Nano), GPU: "BLOCKED_EXTERNAL"}
 	contract, known := engine.Describe(target.Engine)
 	if !known || contract.Processor != "cpu" {
