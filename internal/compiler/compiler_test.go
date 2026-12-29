@@ -32,6 +32,7 @@ func compileBell(t *testing.T, target compiler.Target) string {
 
 func TestCompileBellOpenQASM(t *testing.T) {
 	want := "OPENQASM 3;\n" +
+		"include \"stdgates.inc\";\n" +
 		"qubit[2] q;\n" +
 		"bit[2] c;\n" +
 		"\n" +
@@ -114,7 +115,7 @@ func TestCompileOptimizeRemovesRedundantGates(t *testing.T) {
 		t.Fatal("expected optimizer notes when optimize=true, got none")
 	}
 
-	want := "OPENQASM 3;\nqubit[1] q;\nbit[1] c;\n\nc = measure q;\n"
+	want := "OPENQASM 3;\ninclude \"stdgates.inc\";\nqubit[1] q;\nbit[1] c;\n\nc = measure q;\n"
 	if code != want {
 		t.Fatalf("optimized output mismatch:\ngot:\n%q\nwant:\n%q", code, want)
 	}

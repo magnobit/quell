@@ -16,10 +16,10 @@ import (
 )
 
 // angleEpsilon is the tolerance used when deciding whether a rotation angle
-// is a no-op after reducing modulo 2π. Angles are floating point (and PI
-// arithmetic in the parser, e.g. "2*PI", does not always land on exactly
-// 0), so we treat anything within this tolerance of a multiple of 2π as
-// zero.
+// is a no-op after reducing modulo its period. Angles are floating point (and
+// PI arithmetic in the parser, e.g. "2*PI", does not always land on exactly
+// 0), so we treat anything within this tolerance of a multiple of the period
+// as zero.
 const angleEpsilon = 1e-9
 
 // Optimize runs all conservative optimization passes over p, in order, and
@@ -137,22 +137,38 @@ var rotationKinds = map[ir.OpKind]bool{
 	ir.OpCRZ: true,
 }
 
-// isZeroAngle reports whether angle is a no-op rotation, i.e. a multiple of
-// 2π within angleEpsilon.
-func isZeroAngle(angle float64) bool {
-	const twoPi = 2 * math.Pi
-	m := math.Mod(angle, twoPi)
-	if m < 0 {
-		m += twoPi
+// isNoOpRotation reports whether op is a rotation by a multiple of its period,
+// within angleEpsilon. RX/RY/RZ(2π) is -1, a global phase nothing can observe,
+// and P(2π) is exactly 1. Under a control that -1 becomes a relative phase (Z
+// on the control), so CRX/CRY/CRZ only vanish at multiples of 4π.
+func isNoOpRotation(op ir.Op) bool {
+	if !rotationKinds[op.Kind] || len(op.Args) == 0 || isSymbolic(op) {
+		return false
 	}
-	return m < angleEpsilon || twoPi-m < angleEpsilon
+	period := 2 * math.Pi
+	switch op.Kind {
+	case ir.OpCRX, ir.OpCRY, ir.OpCRZ:
+		period = 4 * math.Pi
+	}
+	return math.Abs(math.Remainder(op.Args[0], period)) < angleEpsilon
+}
+
+// isSymbolic reports whether any angle is still an unbound parameter, whose
+// Args entry is only a placeholder.
+func isSymbolic(op ir.Op) bool {
+	for _, name := range op.ArgNames {
+		if name != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func dropZeroAngleRotations(p *ir.Program) (*ir.Program, []string) {
 	var notes []string
 	kept := make([]ir.Op, 0, len(p.Ops))
 	for _, op := range p.Ops {
-		if rotationKinds[op.Kind] && len(op.Args) > 0 && isZeroAngle(op.Args[0]) {
+		if isNoOpRotation(op) {
 			notes = append(notes, fmt.Sprintf("removed zero-angle %s on %s", op.Kind, qubitWord(op.Qubits)))
 			continue
 		}
@@ -336,11 +352,11 @@ func fuseRotations(p *ir.Program) (*ir.Program, []string) {
 	for i := range nodes {
 		op := nodes[i].op
 
-		if fusableRotation[op.Kind] && len(op.Qubits) == 1 {
+		if fusableRotation[op.Kind] && len(op.Qubits) == 1 && !isSymbolic(op) {
 			q := op.Qubits[0]
 			if last, ok := lastTouch[q]; ok {
 				lastOp := nodes[last].op
-				if !nodes[last].removed && lastOp.Kind == op.Kind && len(lastOp.Qubits) == 1 && lastOp.Qubits[0] == q {
+				if !nodes[last].removed && lastOp.Kind == op.Kind && !isSymbolic(lastOp) && len(lastOp.Qubits) == 1 && lastOp.Qubits[0] == q {
 					nodes[last].op.Args = []float64{lastOp.Args[0] + op.Args[0]}
 					nodes[i].removed = true
 					fusedInto[last]++
