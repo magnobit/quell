@@ -28,7 +28,8 @@ This path uses the same scheduler as the console. It does not call a provider wi
 	cloud.PersistentFlags().StringVar(&configPath, "config", "", "quell config file")
 
 	client := func() *cloudclient.Client {
-		cfg := loadConfigFrom(configPath)
+		cfg, err := loadConfigFrom(configPath)
+		must(err, "cloud")
 		ep := firstNonEmpty(endpoint, os.Getenv("QUBITLABS_ENDPOINT"), cfg.Cloud.Endpoint)
 		key := firstNonEmpty(apiKey, os.Getenv("QUBITLABS_API_KEY"))
 		return &cloudclient.Client{Endpoint: ep, APIKey: key}

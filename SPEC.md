@@ -609,7 +609,7 @@ WHILE c[0]==0 MAX 8 {
 MEASURE
 ```
 
-Local simulator (and Practice) run a per-shot mid-circuit MEASURE + IF/WHILE/SWITCH path. OpenQASM 3 export emits `if` / `else` / `while` / `switch`.
+Local simulator (and Practice) run a per-shot mid-circuit MEASURE + IF/WHILE/SWITCH path. OpenQASM 3 export emits `if` / `else` / `switch`, and writes `WHILE … MAX n` as a counted `for` of n passes around an `if`, so the bound is kept.
 
 ### Gate definitions (macros)
 
@@ -710,6 +710,7 @@ quell convert bell.qasm
 
 ```openqasm
 OPENQASM 3;
+include "stdgates.inc";
 qubit[2] q;
 bit[2] c;
 

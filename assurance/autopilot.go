@@ -82,6 +82,28 @@ type SelectionOptions struct {
 }
 
 func AutoPilotWithOptions(ctx context.Context, source string, target portable.Target, strategies []Strategy, objective string, options SelectionOptions) (Selection, error) {
+	named := target.Device
+	target = withoutDefaultDevice(target)
+	out, e := selectStrategy(ctx, source, target, strategies, objective, options)
+	if e == nil {
+		out.Device = named
+		if out.Selected != nil {
+			out.Target.Device = named
+		}
+	}
+	return out, e
+}
+
+// withoutDefaultDevice treats naming the built-in simulator like naming no
+// device, as portable execution does: it has no coupling map to route for.
+func withoutDefaultDevice(target portable.Target) portable.Target {
+	if target.Device == engine.LocalStatevector {
+		target.Device = ""
+	}
+	return target
+}
+
+func selectStrategy(ctx context.Context, source string, target portable.Target, strategies []Strategy, objective string, options SelectionOptions) (Selection, error) {
 	if len(target.Observables) > 0 {
 		return selectNumerical(ctx, source, target, strategies, objective, options)
 	}

@@ -64,6 +64,10 @@ func RunGoogle(cfg *config.GCPConfig, qasm3 string) (*RunResult, error) {
 	if err != nil {
 		return nil, fmt.Errorf("google: auth: %w", err)
 	}
+	login := &bearer{token: token, renew: func() (string, error) {
+		t, _, err := googleAccessToken(cfg.KeyFile)
+		return t, err
+	}}
 	fmt.Printf("  Google auth OK (service account: %s)\n", email)
 
 	// Place and route the circuit on the processor's own qubit graph.
@@ -94,10 +98,10 @@ func RunGoogle(cfg *config.GCPConfig, qasm3 string) (*RunResult, error) {
 	fmt.Printf("  Google Quantum job created: %s\n", jobName)
 
 	// Poll until done, then fetch the result
-	if err := googlePoll(base, token, jobName); err != nil {
+	if err := googlePoll(base, login, jobName); err != nil {
 		return nil, fmt.Errorf("google: poll: %w", err)
 	}
-	resultRaw, err := googleFetchResult(base, token, jobName)
+	resultRaw, err := googleFetchResult(base, login, jobName)
 	if err != nil {
 		return nil, fmt.Errorf("google: result: %w", err)
 	}
@@ -372,10 +376,10 @@ func googleCreateJob(base, token, project, programName, processor string, shots 
 	return r.Name, nil
 }
 
-func googlePoll(base, token, jobName string) error {
+func googlePoll(base string, login *bearer, jobName string) error {
 	url := fmt.Sprintf("%s/%s", base, jobName)
 	return pollUntil("google", jobName, func() (pollTick, error) {
-		resp, err := googleDo("GET", url, token, nil)
+		resp, err := login.do(func(token string) (*http.Response, error) { return googleDo("GET", url, token, nil) })
 		if err != nil {
 			return pollTick{}, err
 		}
@@ -409,8 +413,10 @@ func googlePoll(base, token, jobName string) error {
 
 // googleFetchResult reads GET {job}/result, a QuantumResult whose result is
 // a cirq.google.api.v2.Result packed in an Any.
-func googleFetchResult(base, token, jobName string) (json.RawMessage, error) {
-	resp, err := googleDo("GET", fmt.Sprintf("%s/%s/result", base, jobName), token, nil)
+func googleFetchResult(base string, login *bearer, jobName string) (json.RawMessage, error) {
+	resp, err := login.do(func(token string) (*http.Response, error) {
+		return googleDo("GET", fmt.Sprintf("%s/%s/result", base, jobName), token, nil)
+	})
 	if err != nil {
 		return nil, err
 	}

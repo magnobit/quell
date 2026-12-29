@@ -65,7 +65,9 @@ func RunAzure(cfg *config.AzureConfig, qasm3 string) (*RunResult, error) {
 	notifySubmitted(cfg.OnSubmitted, jobID)
 	fmt.Printf("  Azure Quantum job submitted: %s\n", jobID)
 
-	outputURI, err := azurePoll(token, cfg, jobID)
+	outputURI, err := azurePoll(&bearer{token: token, renew: func() (string, error) {
+		return azureAccessToken(azureTokenURL(cfg), cfg.ClientID, cfg.ClientSecret)
+	}}, cfg, jobID)
 	if err != nil {
 		if strings.Contains(err.Error(), "infer the 'one state'") {
 			return nil, fmt.Errorf("%w — pasqal.sim.emu-free cannot sample a mixed digital+Rydberg sequence (CX/CZ); a single-qubit circuit on this free target succeeds", err)
@@ -329,10 +331,12 @@ func azureSubmit(token string, cfg *config.AzureConfig, providerID string, forma
 }
 
 // azurePoll waits for the job to finish and returns its output blob URI.
-func azurePoll(token string, cfg *config.AzureConfig, jobID string) (string, error) {
+func azurePoll(login *bearer, cfg *config.AzureConfig, jobID string) (string, error) {
 	var outputURI string
 	err := pollUntil("azure", jobID, func() (pollTick, error) {
-		resp, err := azureDo("GET", azureJobURL(cfg, jobID), token, nil)
+		resp, err := login.do(func(token string) (*http.Response, error) {
+			return azureDo("GET", azureJobURL(cfg, jobID), token, nil)
+		})
 		if err != nil {
 			return pollTick{}, err
 		}

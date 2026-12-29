@@ -126,7 +126,7 @@ func validateCachedPackage(dest, expectedRemote string) error {
 		switch section {
 		case "[core]":
 			switch key {
-			case "repositoryformatversion", "filemode", "bare", "logallrefupdates", "symlinks", "ignorecase":
+			case "repositoryformatversion", "filemode", "bare", "logallrefupdates", "symlinks", "ignorecase", "precomposeunicode": // the last one is written by git on macOS
 				allowed = true
 			}
 		case "[remote \"origin\"]":

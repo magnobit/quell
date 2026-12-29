@@ -1559,11 +1559,15 @@ func validateCircuit(instructions []Instruction, nq int) []string {
 			if len(inst.Args) > 0 {
 				angle := inst.Args[0]
 				if math.Abs(angle) > 4*math.Pi {
-					normalized := math.Mod(angle, 2*math.Pi)
+					period, label := 2*math.Pi, "2π"
+					if strings.HasPrefix(inst.Gate, "CR") {
+						period, label = 4*math.Pi, "4π" // 2π flips the control's phase
+					}
+					normalized := math.Mod(angle, period)
 					w = append(w, fmt.Sprintf(
 						"line %d: %s angle %.4g rad is unusually large — if you meant degrees, divide by 57.296; "+
-							"modulo 2π this is equivalent to %.4g rad",
-						inst.Line, inst.Gate, angle, normalized))
+							"modulo %s this is equivalent to %.4g rad",
+						inst.Line, inst.Gate, angle, label, normalized))
 				}
 			}
 		}

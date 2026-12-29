@@ -5,6 +5,7 @@ package compiler
 import (
 	"fmt"
 	"math"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -125,9 +126,15 @@ func toOpenQASM(p *ir.Program) (string, error) {
 	n := numQubits(p)
 	var b strings.Builder
 	fmt.Fprintf(&b, "OPENQASM 3;\n")
+	fmt.Fprintf(&b, "include \"stdgates.inc\";\n")
 	fmt.Fprintf(&b, "qubit[%d] q;\n", n)
-	fmt.Fprintf(&b, "bit[%d] c;\n\n", max(n, p.ClassicalWidth()))
-	for _, op := range p.Ops {
+	width := max(n, p.ClassicalWidth())
+	fmt.Fprintf(&b, "bit[%d] c;\n\n", width)
+	ops := p.Ops
+	if width != n {
+		ops = explicitMeasures(ops, n) // "c = measure q" needs equal widths
+	}
+	for _, op := range ops {
 		line, err := opToOpenQASM(op)
 		if err != nil {
 			return "", err
@@ -229,7 +236,9 @@ func opToOpenQASM(op ir.Op) (string, error) {
 		if err := checkOp(op, 2, 0); err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("iswap %s, %s;", q(op.Qubits[0]), q(op.Qubits[1])), nil
+		// stdgates.inc has no iswap: write its exact Clifford expansion.
+		x, y := q(op.Qubits[0]), q(op.Qubits[1])
+		return fmt.Sprintf("s %s;\ns %s;\nh %s;\ncx %s, %s;\ncx %s, %s;\nh %s;", x, y, x, x, y, y, x, y), nil
 	case ir.OpCRX:
 		if err := checkOp(op, 2, 1); err != nil {
 			return "", err
@@ -286,77 +295,58 @@ func opToOpenQASM(op ir.Op) (string, error) {
 		if len(op.Then) == 0 && op.Body == nil {
 			return "", fmt.Errorf("IF missing body")
 		}
-		emitBody := func(body ir.Op) (string, error) {
-			s, err := opToOpenQASM(body)
+		thenOps := op.Then
+		if len(thenOps) == 0 {
+			thenOps = []ir.Op{*op.Body}
+		}
+		then, err := openQASMBlock(thenOps)
+		if err != nil {
+			return "", err
+		}
+		out := fmt.Sprintf("if (%s) %s", openQASMCond(op), then)
+		if len(op.Else) > 0 {
+			els, err := openQASMBlock(op.Else)
 			if err != nil {
 				return "", err
 			}
-			return strings.TrimSuffix(strings.TrimSpace(s), ";"), nil
+			out += " else " + els
 		}
-		var thenParts []string
-		if len(op.Then) > 0 {
-			for _, b := range op.Then {
-				s, err := emitBody(b)
-				if err != nil {
-					return "", err
-				}
-				thenParts = append(thenParts, s+";")
-			}
-		} else {
-			s, err := emitBody(*op.Body)
-			if err != nil {
-				return "", err
-			}
-			thenParts = append(thenParts, s+";")
-		}
-		thenStr := strings.Join(thenParts, " ")
-		cond := openQASMCond(op)
-		if len(op.Else) == 0 {
-			return fmt.Sprintf("if (%s) { %s }", cond, thenStr), nil
-		}
-		var elseParts []string
-		for _, b := range op.Else {
-			s, err := emitBody(b)
-			if err != nil {
-				return "", err
-			}
-			elseParts = append(elseParts, s+";")
-		}
-		return fmt.Sprintf("if (%s) { %s } else { %s }", cond, thenStr, strings.Join(elseParts, " ")), nil
+		return out, nil
 	case ir.OpWHILE:
 		if len(op.Then) == 0 {
 			return "", fmt.Errorf("WHILE missing body")
 		}
-		var parts []string
-		for _, b := range op.Then {
-			s, err := opToOpenQASM(b)
-			if err != nil {
-				return "", err
-			}
-			parts = append(parts, strings.TrimSuffix(strings.TrimSpace(s), ";")+";")
+		if op.MaxIter < 1 {
+			return "", fmt.Errorf("WHILE requires MAX >= 1")
 		}
-		return fmt.Sprintf("while (%s) { %s } // max %d iterations enforced by Quell sim", openQASMCond(op), strings.Join(parts, " "), op.MaxIter), nil
+		body, err := openQASMBlock(op.Then)
+		if err != nil {
+			return "", err
+		}
+		// WHILE … MAX n tests before each of at most n passes. Once the test
+		// fails nothing in the loop can change it, so a counted loop around an
+		// if is the same program and keeps the bound.
+		return fmt.Sprintf("for int %s in [0:%d] { if (%s) %s }", whileCounter, op.MaxIter-1, openQASMCond(op), body), nil
 	case ir.OpSWITCH:
 		disc := "c"
 		if op.CondCbit >= 0 {
 			disc = fmt.Sprintf("c[%d]", op.CondCbit)
 		}
 		var arms []string
+		deflt := ""
 		for _, arm := range op.Cases {
-			var bodyParts []string
-			for _, b := range arm.Body {
-				s, err := opToOpenQASM(b)
-				if err != nil {
-					return "", err
-				}
-				bodyParts = append(bodyParts, strings.TrimSuffix(strings.TrimSpace(s), ";")+";")
+			body, err := openQASMBlock(arm.Body)
+			if err != nil {
+				return "", err
 			}
-			body := strings.Join(bodyParts, " ")
 			if arm.Default {
-				arms = append(arms, fmt.Sprintf("default: { %s }", body))
+				deflt = "default " + body // must come last
 			} else {
-				arms = append(arms, fmt.Sprintf("%d: { %s }", arm.Value, body))
+				arms = append(arms, fmt.Sprintf("case %d %s", arm.Value, body))
 			}
+		}
+		if deflt != "" {
+			arms = append(arms, deflt)
 		}
 		return fmt.Sprintf("switch (%s) { %s }", disc, strings.Join(arms, " ")), nil
 	case ir.OpPAR:
@@ -366,7 +356,7 @@ func opToOpenQASM(op ir.Op) (string, error) {
 			if err != nil {
 				return "", err
 			}
-			parts = append(parts, strings.TrimSuffix(strings.TrimSpace(s), ";")+";")
+			parts = append(parts, s)
 		}
 		return fmt.Sprintf("// PAR (commuting)\n%s", strings.Join(parts, "\n")), nil
 	case ir.OpASSERT:
@@ -374,6 +364,85 @@ func opToOpenQASM(op ir.Op) (string, error) {
 	default:
 		return "", fmt.Errorf("unsupported gate %q", op.Kind)
 	}
+}
+
+// whileCounter names the loop variable of an exported WHILE. The importer
+// recognises it and restores WHILE … MAX.
+const whileCounter = "quell_while"
+
+// openQASMBlock writes ops as a one-line { … } block. Comments are dropped: a
+// line comment would swallow the rest of the block.
+func openQASMBlock(ops []ir.Op) (string, error) {
+	var parts []string
+	for _, op := range ops {
+		s, err := opToOpenQASM(op)
+		if err != nil {
+			return "", err
+		}
+		for _, line := range strings.Split(s, "\n") {
+			if i := strings.Index(line, "//"); i >= 0 {
+				line = line[:i]
+			}
+			if line = strings.TrimSpace(line); line != "" {
+				parts = append(parts, line)
+			}
+		}
+	}
+	return "{ " + strings.Join(parts, " ") + " }", nil
+}
+
+// mapOps applies fn to every op, branches and loop bodies included.
+func mapOps(ops []ir.Op, fn func(ir.Op) ir.Op) []ir.Op {
+	if ops == nil {
+		return nil
+	}
+	out := make([]ir.Op, len(ops))
+	for i, op := range ops {
+		op = fn(op)
+		if op.Body != nil {
+			op.Body = &mapOps([]ir.Op{*op.Body}, fn)[0]
+		}
+		op.Then, op.Else = mapOps(op.Then, fn), mapOps(op.Else, fn)
+		if len(op.Cases) > 0 {
+			cases := make([]ir.CaseArm, len(op.Cases))
+			for j, arm := range op.Cases {
+				arm.Body = mapOps(arm.Body, fn)
+				cases[j] = arm
+			}
+			op.Cases = cases
+		}
+		out[i] = op
+	}
+	return out
+}
+
+// explicitMeasures spells a bare MEASURE as qubits 0..n-1 into c[0..n-1].
+func explicitMeasures(ops []ir.Op, n int) []ir.Op {
+	return mapOps(ops, func(op ir.Op) ir.Op {
+		if op.Kind == ir.OpMEASURE && len(op.Qubits) == 0 {
+			op.Qubits, op.MeasTargets = make([]int, n), nil
+			for i := range op.Qubits {
+				op.Qubits[i] = i
+			}
+		}
+		return op
+	})
+}
+
+// measuredBit is the classical bit that op's i-th measured qubit writes.
+func measuredBit(op ir.Op, i int) int {
+	if i < len(op.MeasTargets) {
+		return op.MeasTargets[i]
+	}
+	return op.Qubits[i]
+}
+
+// branchOps is the taken side of an IF.
+func branchOps(op ir.Op) []ir.Op {
+	if len(op.Then) == 0 && op.Body != nil {
+		return []ir.Op{*op.Body}
+	}
+	return op.Then
 }
 
 func openQASMCond(op ir.Op) string {
@@ -393,7 +462,7 @@ func openQASMCond(op ir.Op) string {
 // one-bit register c0, c1, …, so if(ck==v) tests exactly bit k.
 func toOpenQASM2(p *ir.Program) (string, error) {
 	n := numQubits(p)
-	nc := max(n, p.NumClbits)
+	nc := max(n, p.ClassicalWidth())
 	perBit := false
 	for _, op := range p.Ops {
 		perBit = perBit || op.Kind == ir.OpIF
@@ -410,7 +479,11 @@ func toOpenQASM2(p *ir.Program) (string, error) {
 	} else {
 		fmt.Fprintf(&b, "creg c[%d];\n\n", nc)
 	}
-	for _, op := range p.Ops {
+	ops := p.Ops
+	if nc != n {
+		ops = explicitMeasures(ops, n) // "measure q -> c" needs equal widths
+	}
+	for _, op := range ops {
 		line, err := opToOpenQASM2Mode(op, perBit, n)
 		if err != nil {
 			return "", err
@@ -569,6 +642,11 @@ func opToOpenQASM2Mode(op ir.Op, perBit bool, nq int) (string, error) {
 		if op.CondRightBit >= 0 || op.CondCbit < 0 {
 			return "", fmt.Errorf("OpenQASM 2 only supports IF c[i]==v — use openqasm (3) for richer conditions")
 		}
+		for _, b := range append(append([]ir.Op(nil), branchOps(op)...), op.Else...) {
+			if b.Kind == ir.OpIF { // if(…) can only guard a single operation
+				return "", fmt.Errorf("OpenQASM 2 cannot nest IF — use openqasm (3)")
+			}
+		}
 		emitBody := func(body ir.Op) (string, error) {
 			s, err := opToOpenQASM2Mode(body, perBit, nq)
 			if err != nil {
@@ -618,11 +696,8 @@ func toQiskit(p *ir.Program) (string, error) {
 	n := numQubits(p)
 	var b strings.Builder
 	b.WriteString("from qiskit import QuantumCircuit\n")
-	for _, op := range p.Ops {
-		if op.Kind == ir.OpISWAP {
-			b.WriteString("from qiskit.circuit.library import iSwapGate\n")
-			break
-		}
+	if hasKind(p.Ops, ir.OpISWAP) {
+		b.WriteString("from qiskit.circuit.library import iSwapGate\n")
 	}
 	b.WriteString("\n")
 	fmt.Fprintf(&b, "qc = QuantumCircuit(%d, %d)\n", n, max(n, p.ClassicalWidth()))
@@ -643,7 +718,29 @@ func toQiskit(p *ir.Program) (string, error) {
 	return b.String(), nil
 }
 
-func opToQiskit(op ir.Op) (string, error) {
+func opToQiskit(op ir.Op) (string, error) { return opToQiskitAt(op, 0) }
+
+// qiskitBlock indents ops as the body of a with statement at nesting depth.
+func qiskitBlock(ops []ir.Op, depth int) (string, error) {
+	var b strings.Builder
+	statements := false
+	for _, op := range ops {
+		s, err := opToQiskitAt(op, depth)
+		if err != nil {
+			return "", err
+		}
+		for _, line := range strings.Split(s, "\n") {
+			statements = statements || !strings.HasPrefix(strings.TrimSpace(line), "#")
+			b.WriteString("\n    " + line)
+		}
+	}
+	if !statements { // Python needs at least one statement
+		b.WriteString("\n    pass")
+	}
+	return b.String(), nil
+}
+
+func opToQiskitAt(op ir.Op, depth int) (string, error) {
 	q := op.Qubits
 	switch op.Kind {
 	case ir.OpH:
@@ -805,38 +902,24 @@ func opToQiskit(op ir.Op) (string, error) {
 		if op.CondRightBit >= 0 || op.CondCbit < 0 {
 			return "", fmt.Errorf("Qiskit export only supports IF c[i]==v — use OpenQASM 3 for richer conditions")
 		}
-		emitOne := func(body ir.Op) (string, error) {
-			return opToQiskit(body)
-		}
-		var thenLines []string
-		if len(op.Then) > 0 {
-			for _, b := range op.Then {
-				s, err := emitOne(b)
-				if err != nil {
-					return "", err
-				}
-				thenLines = append(thenLines, "    "+s)
-			}
-		} else {
-			s, err := emitOne(*op.Body)
-			if err != nil {
-				return "", err
-			}
-			thenLines = append(thenLines, "    "+s)
+		then, err := qiskitBlock(branchOps(op), depth+1)
+		if err != nil {
+			return "", err
 		}
 		head := fmt.Sprintf("with qc.if_test((qc.clbits[%d], %d))", op.CondCbit, op.CondEq)
 		if len(op.Else) == 0 {
-			return head + ":\n" + strings.Join(thenLines, "\n"), nil
+			return head + ":" + then, nil
 		}
-		var elseLines []string
-		for _, b := range op.Else {
-			s, err := emitOne(b)
-			if err != nil {
-				return "", err
-			}
-			elseLines = append(elseLines, "    "+s)
+		els, err := qiskitBlock(op.Else, depth+1)
+		if err != nil {
+			return "", err
 		}
-		return head + " as else_:\n" + strings.Join(thenLines, "\n") + "\nwith else_:\n" + strings.Join(elseLines, "\n"), nil
+		// A nested if must not rebind the name the outer else still needs.
+		name := "else_"
+		if depth > 0 {
+			name = fmt.Sprintf("else_%d", depth)
+		}
+		return fmt.Sprintf("%s as %s:%s\nwith %s:%s", head, name, then, name, els), nil
 	case ir.OpWHILE:
 		if len(op.Then) == 0 {
 			return "", fmt.Errorf("WHILE missing body")
@@ -844,24 +927,20 @@ func opToQiskit(op ir.Op) (string, error) {
 		if op.CondRightBit >= 0 || op.CondCbit < 0 {
 			return "", fmt.Errorf("Qiskit export only supports WHILE c[i]==v — use OpenQASM 3 for richer conditions")
 		}
-		var thenLines []string
-		for _, b := range op.Then {
-			s, err := opToQiskit(b)
-			if err != nil {
-				return "", err
-			}
-			thenLines = append(thenLines, "    "+s)
+		// At most MAX passes, each run only while the test holds. The test is
+		// evaluated on the device, not by Python while building the circuit.
+		body, err := qiskitBlock(op.Then, depth+2)
+		if err != nil {
+			return "", err
 		}
-		return fmt.Sprintf(
-			"_quell_w = 0\nwhile qc.clbits[%d] == %d and _quell_w < %d:\n%s\n    _quell_w += 1",
-			op.CondCbit, op.CondEq, op.MaxIter, strings.Join(thenLines, "\n"),
-		), nil
+		return fmt.Sprintf("with qc.for_loop(range(%d)):\n    with qc.if_test((qc.clbits[%d], %d)):%s",
+			op.MaxIter, op.CondCbit, op.CondEq, strings.ReplaceAll(body, "\n", "\n    ")), nil
 	case ir.OpSWITCH:
 		return "", fmt.Errorf("SWITCH is not exported to Qiskit yet — use OpenQASM 3")
 	case ir.OpPAR:
 		var parts []string
 		for _, b := range op.Then {
-			s, err := opToQiskit(b)
+			s, err := opToQiskitAt(b, depth)
 			if err != nil {
 				return "", err
 			}
@@ -879,22 +958,146 @@ func opToQiskit(op ir.Op) (string, error) {
 
 func toCirq(p *ir.Program) (string, error) {
 	n := numQubits(p)
+	w := cirqWriter{n: n, keys: map[int]string{}, writes: map[int]int{}}
+	// A circuit whose only readout is one final bare MEASURE keeps the single
+	// key 'result'. Anything else gets one key per classical bit.
+	if k := len(p.Ops); k > 0 && p.Ops[k-1].Kind == ir.OpMEASURE && len(p.Ops[k-1].Qubits) == 0 {
+		w.single = true
+		for _, op := range p.Ops[:k-1] {
+			if op.Kind == ir.OpMEASURE || op.Kind == ir.OpIF || op.Kind == ir.OpPAR {
+				w.single = false
+			}
+		}
+	}
+	if err := w.ops(p.Ops, nil); err != nil {
+		return "", err
+	}
 	var b strings.Builder
-	b.WriteString("import cirq\n\n")
+	b.WriteString("import cirq\n")
+	if w.sympy {
+		b.WriteString("import sympy\n")
+	}
+	b.WriteString("\n")
 	fmt.Fprintf(&b, "q = cirq.LineQubit.range(%d)\n", n)
 	b.WriteString("ops = []\n")
-	for _, op := range p.Ops {
-		line, err := opToCirq(op)
-		if err != nil {
-			return "", err
+	b.WriteString(w.b.String())
+	for k, count := range w.writes {
+		if count > 1 {
+			w.renamed = append(w.renamed, k)
 		}
-		fmt.Fprintf(&b, "%s\n", line)
+	}
+	sort.Ints(w.renamed)
+	for _, k := range w.renamed {
+		fmt.Fprintf(&b, "# c[%d] is measured more than once: its final value has key '%s'\n", k, w.keys[k])
 	}
 	b.WriteString("\ncircuit = cirq.Circuit(ops)\n")
 	b.WriteString("print(circuit)\n")
 	return b.String(), nil
 }
 
+// cirqWriter maps Quell classical bits to Cirq measurement keys. Every write
+// to a bit gets a fresh key ('c3', then 'c3_1'), and a condition names the
+// latest one. Measurements cannot sit inside a Cirq condition, so which write
+// is the latest is known here.
+type cirqWriter struct {
+	b       strings.Builder
+	n       int
+	keys    map[int]string // classical bit → key of its latest write
+	writes  map[int]int
+	renamed []int
+	single  bool
+	sympy   bool
+}
+
+func (w *cirqWriter) ops(ops []ir.Op, conds []string) error {
+	for _, op := range ops {
+		if err := w.op(op, conds); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (w *cirqWriter) op(op ir.Op, conds []string) error {
+	switch op.Kind {
+	case ir.OpMEASURE:
+		if len(conds) > 0 {
+			return fmt.Errorf("Cirq cannot measure inside IF — use openqasm")
+		}
+		if w.single {
+			w.b.WriteString("ops.append(cirq.measure(*q, key='result'))\n")
+			return nil
+		}
+		op = explicitMeasures([]ir.Op{op}, w.n)[0]
+		for i, qi := range op.Qubits {
+			k := measuredBit(op, i)
+			key := fmt.Sprintf("c%d", k)
+			if w.writes[k] > 0 {
+				key = fmt.Sprintf("c%d_%d", k, w.writes[k])
+			}
+			w.writes[k]++
+			w.keys[k] = key
+			fmt.Fprintf(&w.b, "ops.append(cirq.measure(q[%d], key='%s'))\n", qi, key)
+		}
+		return nil
+	case ir.OpIF:
+		if op.Body == nil && len(op.Then) == 0 {
+			return fmt.Errorf("IF missing body")
+		}
+		if op.CondRightBit >= 0 || op.CondCbit < 0 {
+			return fmt.Errorf("Cirq export supports only IF c[i]==v — use openqasm")
+		}
+		key, measured := w.keys[op.CondCbit]
+		if !measured || op.CondEq < 0 || op.CondEq > 1 { // the outcome is already known
+			if !measured && op.CondEq == 0 {
+				return w.ops(branchOps(op), conds)
+			}
+			return w.ops(op.Else, conds)
+		}
+		isOne := fmt.Sprintf("'%s'", key)
+		isZero := fmt.Sprintf("sympy.Eq(sympy.Symbol('%s'), 0)", key)
+		then, els := isOne, isZero
+		if op.CondEq == 0 {
+			then, els = isZero, isOne
+		}
+		w.sympy = w.sympy || op.CondEq == 0 || len(op.Else) > 0
+		with := func(c string) []string { return append(append([]string(nil), conds...), c) }
+		if err := w.ops(branchOps(op), with(then)); err != nil {
+			return err
+		}
+		return w.ops(op.Else, with(els))
+	case ir.OpPAR:
+		w.b.WriteString("# PAR\n")
+		return w.ops(op.Then, conds)
+	case ir.OpU:
+		if err := checkOp(op, 1, 3); err != nil {
+			return err
+		}
+		// U(θ,φ,λ) = Rz(φ)·Ry(θ)·Rz(λ) up to a global phase
+		for _, g := range []ir.Op{
+			{Kind: ir.OpRZ, Qubits: op.Qubits, Args: op.Args[2:3]},
+			{Kind: ir.OpRY, Qubits: op.Qubits, Args: op.Args[:1]},
+			{Kind: ir.OpRZ, Qubits: op.Qubits, Args: op.Args[1:2]},
+		} {
+			if err := w.op(g, conds); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	line, err := opToCirq(op)
+	if err != nil {
+		return err
+	}
+	if expr, ok := strings.CutPrefix(line, "ops.append("); ok && len(conds) > 0 {
+		expr = strings.TrimSuffix(expr, ")")
+		line = fmt.Sprintf("ops.append((%s).with_classical_controls(%s))", expr, strings.Join(conds, ", "))
+	}
+	w.b.WriteString(line + "\n")
+	return nil
+}
+
+// opToCirq writes one gate, reset or barrier. cirqWriter handles the rest.
 func opToCirq(op ir.Op) (string, error) {
 	q := func(i int) string { return fmt.Sprintf("q[%d]", i) }
 	switch op.Kind {
@@ -963,17 +1166,6 @@ func opToCirq(op ir.Op) (string, error) {
 			return "", err
 		}
 		return fmt.Sprintf("ops.append(cirq.ZPowGate(exponent=%g/%g)(%s))", op.Args[0], math.Pi, q(op.Qubits[0])), nil
-	case ir.OpU:
-		if err := checkOp(op, 1, 3); err != nil {
-			return "", err
-		}
-		// U(θ,φ,λ) = Rz(φ)·Ry(θ)·Rz(λ) decomposition
-		return fmt.Sprintf(
-			"ops.extend([cirq.rz(rads=%g)(%s), cirq.ry(rads=%g)(%s), cirq.rz(rads=%g)(%s)])",
-			op.Args[2], q(op.Qubits[0]),
-			op.Args[0], q(op.Qubits[0]),
-			op.Args[1], q(op.Qubits[0]),
-		), nil
 	case ir.OpCNOT:
 		if err := checkOp(op, 2, 0); err != nil {
 			return "", err
@@ -1019,19 +1211,6 @@ func opToCirq(op ir.Op) (string, error) {
 			return "", err
 		}
 		return fmt.Sprintf("ops.append(cirq.CSWAP(%s, %s, %s))", q(op.Qubits[0]), q(op.Qubits[1]), q(op.Qubits[2])), nil
-	case ir.OpMEASURE:
-		if len(op.Qubits) == 0 {
-			return "ops.append(cirq.measure(*q, key='result'))", nil
-		}
-		if len(op.Qubits) == 1 {
-			// Key 'cN' matches IF → with_classical_controls('cN')
-			return fmt.Sprintf("ops.append(cirq.measure(%s, key='c%d'))", q(op.Qubits[0]), op.Qubits[0]), nil
-		}
-		var qs []string
-		for _, qi := range op.Qubits {
-			qs = append(qs, q(qi))
-		}
-		return fmt.Sprintf("ops.append(cirq.measure(%s, key='c%d'))", strings.Join(qs, ", "), op.Qubits[0]), nil
 	case ir.OpBARRIER:
 		// Cirq has no barrier instruction — moments provide equivalent grouping
 		return "# barrier (use cirq.Circuit([cirq.Moment(ops)]) for explicit moment separation)", nil
@@ -1040,39 +1219,8 @@ func opToCirq(op ir.Op) (string, error) {
 			return "", err
 		}
 		return fmt.Sprintf("ops.append(cirq.reset(%s))", q(op.Qubits[0])), nil
-	case ir.OpIF:
-		if op.Body == nil && len(op.Then) == 0 {
-			return "", fmt.Errorf("IF missing body")
-		}
-		if op.CondRightBit >= 0 || op.CondCbit < 0 || op.CondEq != 1 {
-			return "", fmt.Errorf("Cirq export supports only IF c[i]==1 with a single gate — use openqasm")
-		}
-		bodyOp := op.Body
-		if bodyOp == nil && len(op.Then) == 1 {
-			bodyOp = &op.Then[0]
-		}
-		if bodyOp == nil {
-			return "", fmt.Errorf("Cirq export of block IF requires a single then-gate — use openqasm")
-		}
-		body, err := opToCirq(*bodyOp)
-		if err != nil {
-			return "", err
-		}
-		inner := strings.TrimPrefix(body, "ops.append(")
-		inner = strings.TrimSuffix(inner, ")")
-		return fmt.Sprintf("ops.append((%s).with_classical_controls('c%d'))", inner, op.CondCbit), nil
 	case ir.OpWHILE, ir.OpSWITCH, ir.OpASSERT:
 		return "", fmt.Errorf("%s is not exported to Cirq — use openqasm", op.Kind)
-	case ir.OpPAR:
-		var parts []string
-		for _, b := range op.Then {
-			s, err := opToCirq(b)
-			if err != nil {
-				return "", err
-			}
-			parts = append(parts, s)
-		}
-		return "# PAR\n" + strings.Join(parts, "\n"), nil
 	default:
 		return "", fmt.Errorf("unsupported gate %q", op.Kind)
 	}
@@ -1080,24 +1228,107 @@ func opToCirq(op ir.Op) (string, error) {
 
 // ── AWS Braket ────────────────────────────────────────────────────────────────
 
+// toBraket writes Amazon Braket SDK source. Braket reports final qubit
+// measurements only, so Quell's classical bits are rebuilt from them, and a
+// program that uses a qubit after measuring it is refused.
 func toBraket(p *ir.Program) (string, error) {
+	n := numQubits(p)
+	var ops []ir.Op
+	var flatten func([]ir.Op)
+	flatten = func(in []ir.Op) {
+		for _, op := range in {
+			if op.Kind == ir.OpPAR {
+				flatten(op.Then)
+				continue
+			}
+			ops = append(ops, op)
+		}
+	}
+	flatten(p.Ops)
+
+	bareOnly, bare := true, false
+	for _, op := range ops {
+		if op.Kind == ir.OpMEASURE {
+			bare = bare || len(op.Qubits) == 0
+			bareOnly = bareOnly && len(op.Qubits) == 0
+		}
+	}
+	if !bareOnly {
+		ops = explicitMeasures(ops, n)
+	}
+
 	var b strings.Builder
 	b.WriteString("from braket.circuits import Circuit\n")
 	b.WriteString("from braket.devices import LocalSimulator\n\n")
 	b.WriteString("circuit = Circuit()\n")
-	for _, op := range p.Ops {
+	used, measured := make([]bool, n), make([]bool, n)
+	var writes []string
+	remap := false
+	for _, op := range ops {
+		if op.Kind == ir.OpMEASURE {
+			if len(op.Qubits) == 0 {
+				for q := range measured {
+					measured[q] = true
+				}
+			}
+			for i, q := range op.Qubits {
+				if q < 0 || q >= n {
+					return "", fmt.Errorf("invalid qubit %d", q)
+				}
+				bit := measuredBit(op, i)
+				remap = remap || bit != q
+				writes = append(writes, fmt.Sprintf("(%d, %d)", q, bit))
+				if !measured[q] {
+					fmt.Fprintf(&b, "circuit.measure(%d)\n", q)
+				}
+				measured[q] = true
+			}
+			continue
+		}
+		if op.Kind != ir.OpBARRIER && op.Kind != ir.OpASSERT {
+			for _, q := range op.Qubits {
+				if q >= 0 && q < n {
+					if measured[q] {
+						return "", fmt.Errorf("Braket reports final measurements only, so %s on qubit %d after its MEASURE cannot be exported — use openqasm", op.Kind, q)
+					}
+					used[q] = true
+				}
+			}
+		}
 		line, err := opToBraket(op)
 		if err != nil {
 			return "", err
 		}
 		b.WriteString(line + "\n")
 	}
+	if bare && bareOnly {
+		for q := range used { // Braket leaves out qubits no instruction names
+			if !used[q] {
+				fmt.Fprintf(&b, "circuit.i(%d)\n", q)
+			}
+		}
+		b.WriteString("# Braket measures all qubits implicitly when running on a simulator/device\n")
+	}
 	b.WriteString("\ndevice = LocalSimulator()\n")
 	b.WriteString("result = device.run(circuit, shots=1024).result()\n")
-	b.WriteString("print(result.measurement_counts)\n")
+	if !remap {
+		b.WriteString("print(result.measurement_counts)\n")
+		return b.String(), nil
+	}
+	b.WriteString("\n# (qubit, classical bit) in source order; keys below list c[0] first\n")
+	fmt.Fprintf(&b, "writes = [%s]\n", strings.Join(writes, ", "))
+	b.WriteString("counts = {}\n")
+	b.WriteString("for shot in result.measurements:\n")
+	fmt.Fprintf(&b, "    c = [0] * %d\n", max(n, p.ClassicalWidth()))
+	b.WriteString("    for qubit, bit in writes:\n")
+	b.WriteString("        c[bit] = int(shot[result.measured_qubits.index(qubit)])\n")
+	b.WriteString("    key = ''.join(map(str, c))\n")
+	b.WriteString("    counts[key] = counts.get(key, 0) + 1\n")
+	b.WriteString("print(counts)\n")
 	return b.String(), nil
 }
 
+// opToBraket writes one gate. toBraket handles MEASURE and PAR.
 func opToBraket(op ir.Op) (string, error) {
 	q := op.Qubits
 	switch op.Kind {
@@ -1195,21 +1426,22 @@ func opToBraket(op ir.Op) (string, error) {
 			return "", err
 		}
 		return fmt.Sprintf("circuit.iswap(%d, %d)", q[0], q[1]), nil
-	case ir.OpCRX:
+	case ir.OpCRX, ir.OpCRY, ir.OpCRZ:
 		if err := checkOp(op, 2, 1); err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("circuit.crx(%d, %d, %g)", q[0], q[1], op.Args[0]), nil
-	case ir.OpCRY:
-		if err := checkOp(op, 2, 1); err != nil {
-			return "", err
+		// The SDK has no controlled-rotation gates. RY and RZ flip sign under
+		// a CNOT, and RX is RY conjugated by S.
+		half := op.Args[0] / 2
+		gate, before, after := "ry", "", ""
+		switch op.Kind {
+		case ir.OpCRZ:
+			gate = "rz"
+		case ir.OpCRX:
+			before, after = fmt.Sprintf("circuit.s(%d); ", q[1]), fmt.Sprintf("; circuit.si(%d)", q[1])
 		}
-		return fmt.Sprintf("circuit.cry(%d, %d, %g)", q[0], q[1], op.Args[0]), nil
-	case ir.OpCRZ:
-		if err := checkOp(op, 2, 1); err != nil {
-			return "", err
-		}
-		return fmt.Sprintf("circuit.crz(%d, %d, %g)", q[0], q[1], op.Args[0]), nil
+		return fmt.Sprintf("%scircuit.%s(%d, %g); circuit.cnot(%d, %d); circuit.%s(%d, %g); circuit.cnot(%d, %d)%s",
+			before, gate, q[1], half, q[0], q[1], gate, q[1], -half, q[0], q[1], after), nil
 	case ir.OpCCX:
 		if err := checkOp(op, 3, 0); err != nil {
 			return "", err
@@ -1220,30 +1452,10 @@ func opToBraket(op ir.Op) (string, error) {
 			return "", err
 		}
 		return fmt.Sprintf("circuit.cswap(%d, %d, %d)", q[0], q[1], q[2]), nil
-	case ir.OpMEASURE:
-		if len(q) == 0 {
-			// Braket measures all qubits at end of circuit — result.measurement_counts has all outcomes
-			return "# Braket measures all qubits implicitly when running on a simulator/device", nil
-		}
-		var parts []string
-		for _, qi := range q {
-			parts = append(parts, fmt.Sprintf("circuit.measure(%d)", qi))
-		}
-		return strings.Join(parts, "; "), nil
 	case ir.OpBARRIER:
 		return "# barrier (Braket uses circuit slices; no explicit barrier instruction)", nil
 	case ir.OpRESET:
 		return "", fmt.Errorf("Braket target does not support RESET; reset cannot be omitted or treated as unitary")
-	case ir.OpPAR:
-		var parts []string
-		for _, b := range op.Then {
-			s, err := opToBraket(b)
-			if err != nil {
-				return "", err
-			}
-			parts = append(parts, s)
-		}
-		return "# PAR\n" + strings.Join(parts, "\n"), nil
 	case ir.OpASSERT:
 		return fmt.Sprintf("# ASSERT %s (local sim only)", openQASMCond(op)), nil
 	case ir.OpIF, ir.OpWHILE, ir.OpSWITCH:
@@ -1257,33 +1469,186 @@ func opToBraket(op ir.Op) (string, error) {
 
 func toQSharp(p *ir.Program) (string, error) {
 	n := numQubits(p)
-	if n < 1 {
-		n = 1
+	w := qsharpWriter{n: n, width: max(n, p.ClassicalWidth())}
+	ops := p.Ops
+	if !hasKind(ops, ir.OpMEASURE) { // Run() still has to return something
+		ops = append(append([]ir.Op(nil), ops...), ir.Op{Kind: ir.OpMEASURE})
+	}
+	var body strings.Builder
+	for _, op := range ops {
+		lines, err := w.op(op, "        ")
+		if err != nil {
+			return "", err
+		}
+		body.WriteString(lines)
 	}
 	var b strings.Builder
 	b.WriteString("namespace QuellExport {\n")
 	b.WriteString("    open Microsoft.Quantum.Intrinsic;\n")
-	b.WriteString("    open Microsoft.Quantum.Canon;\n\n")
+	b.WriteString("    open Microsoft.Quantum.Canon;\n")
+	b.WriteString("    open Microsoft.Quantum.Math;\n\n")
+	b.WriteString("    // Returns the classical register: element k is c[k].\n")
 	b.WriteString("    operation Run() : Result[] {\n")
 	fmt.Fprintf(&b, "        use qs = Qubit[%d];\n", n)
-	for _, op := range p.Ops {
-		lines, err := opToQSharp(op, "        ")
-		if err != nil {
-			return "", err
-		}
-		b.WriteString(lines)
-	}
-	b.WriteString("        mutable results = [];\n")
-	fmt.Fprintf(&b, "        for i in 0 .. %d {\n", n-1)
-	b.WriteString("            set results += [M(qs[i])];\n")
-	b.WriteString("        }\n")
+	fmt.Fprintf(&b, "        mutable c = [Zero, size = %d];\n", w.width)
+	b.WriteString(body.String())
 	b.WriteString("        ResetAll(qs);\n")
-	b.WriteString("        return results;\n")
+	b.WriteString("        return c;\n")
 	b.WriteString("    }\n")
 	b.WriteString("}\n")
 	return b.String(), nil
 }
 
+// hasKind reports whether kind appears anywhere, branches included.
+func hasKind(ops []ir.Op, kind ir.OpKind) bool {
+	found := false
+	mapOps(ops, func(op ir.Op) ir.Op {
+		found = found || op.Kind == kind
+		return op
+	})
+	return found
+}
+
+// qsharpWriter keeps Quell's classical register in a mutable Result array, so
+// a condition reads the recorded outcome instead of measuring a qubit again.
+type qsharpWriter struct{ n, width int }
+
+// registerEquals is the Q# test for int(c) == v, c[0] least significant.
+func (w qsharpWriter) registerEquals(v int) string {
+	if v < 0 || w.width < 63 && v>>w.width != 0 {
+		return "false"
+	}
+	parts := make([]string, w.width)
+	for k := range parts {
+		want := "Zero"
+		if k < 63 && v>>k&1 == 1 {
+			want = "One"
+		}
+		parts[k] = fmt.Sprintf("c[%d] == %s", k, want)
+	}
+	return strings.Join(parts, " and ")
+}
+
+func (w qsharpWriter) equals(bit, v int) string {
+	switch {
+	case bit < 0:
+		return w.registerEquals(v)
+	case v == 0:
+		return fmt.Sprintf("c[%d] == Zero", bit)
+	case v == 1:
+		return fmt.Sprintf("c[%d] == One", bit)
+	}
+	return "false"
+}
+
+func (w qsharpWriter) cond(op ir.Op) string {
+	if op.CondRightBit >= 0 {
+		return fmt.Sprintf("c[%d] == c[%d]", op.CondCbit, op.CondRightBit)
+	}
+	return w.equals(op.CondCbit, op.CondEq)
+}
+
+func (w qsharpWriter) block(ops []ir.Op, indent string) (string, error) {
+	var b strings.Builder
+	b.WriteString("{\n")
+	for _, op := range ops {
+		s, err := w.op(op, indent+"    ")
+		if err != nil {
+			return "", err
+		}
+		b.WriteString(s)
+	}
+	b.WriteString(indent + "}")
+	return b.String(), nil
+}
+
+func (w qsharpWriter) op(op ir.Op, indent string) (string, error) {
+	switch op.Kind {
+	case ir.OpMEASURE:
+		op = explicitMeasures([]ir.Op{op}, w.n)[0]
+		var b strings.Builder
+		for i, q := range op.Qubits {
+			fmt.Fprintf(&b, "%sset c w/= %d <- M(qs[%d]);\n", indent, measuredBit(op, i), q)
+		}
+		return b.String(), nil
+	case ir.OpIF:
+		if op.Body == nil && len(op.Then) == 0 {
+			return "", fmt.Errorf("IF missing body")
+		}
+		then, err := w.block(branchOps(op), indent)
+		if err != nil {
+			return "", err
+		}
+		out := fmt.Sprintf("%sif (%s) %s", indent, w.cond(op), then)
+		if len(op.Else) > 0 {
+			els, err := w.block(op.Else, indent)
+			if err != nil {
+				return "", err
+			}
+			out += " else " + els
+		}
+		return out + "\n", nil
+	case ir.OpWHILE:
+		if len(op.Then) == 0 {
+			return "", fmt.Errorf("WHILE missing body")
+		}
+		// At most MAX passes, each run only while the test holds.
+		body, err := w.block(op.Then, indent+"    ")
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("%sfor _ in 1..%d {\n%s    if (%s) %s\n%s}\n", indent, op.MaxIter, indent, w.cond(op), body, indent), nil
+	case ir.OpSWITCH:
+		if len(op.Cases) == 0 {
+			return "", fmt.Errorf("SWITCH missing cases")
+		}
+		out, kw := indent, "if"
+		var fallback []ir.Op
+		for _, arm := range op.Cases {
+			if arm.Default {
+				fallback = arm.Body
+				continue
+			}
+			body, err := w.block(arm.Body, indent)
+			if err != nil {
+				return "", err
+			}
+			out += fmt.Sprintf("%s (%s) %s ", kw, w.equals(op.CondCbit, arm.Value), body)
+			kw = "elif"
+		}
+		body, err := w.block(fallback, indent)
+		if err != nil {
+			return "", err
+		}
+		if kw == "if" { // only a DEFAULT arm
+			return indent + "if (true) " + body + "\n", nil
+		}
+		return out + "else " + body + "\n", nil
+	case ir.OpPAR:
+		var b strings.Builder
+		b.WriteString(indent + "// PAR (sequentialized in Q# export)\n")
+		for _, child := range op.Then {
+			s, err := w.op(child, indent)
+			if err != nil {
+				return "", err
+			}
+			b.WriteString(s)
+		}
+		return b.String(), nil
+	}
+	return opToQSharp(op, indent)
+}
+
+// qsharpDouble writes an angle as a Q# Double: 1 alone would be an Int.
+func qsharpDouble(v float64) string {
+	s := strconv.FormatFloat(v, 'f', -1, 64)
+	if !strings.Contains(s, ".") {
+		s += ".0"
+	}
+	return s
+}
+
+// opToQSharp writes one gate, reset or comment. qsharpWriter handles the rest.
 func opToQSharp(op ir.Op, indent string) (string, error) {
 	q := func(i int) string { return fmt.Sprintf("qs[%d]", i) }
 	switch op.Kind {
@@ -1336,30 +1701,30 @@ func opToQSharp(op ir.Op, indent string) (string, error) {
 		if err := checkOp(op, 1, 1); err != nil {
 			return "", err
 		}
-		return indent + fmt.Sprintf("Rx(%g, %s);\n", op.Args[0], q(op.Qubits[0])), nil
+		return indent + fmt.Sprintf("Rx(%s, %s);\n", qsharpDouble(op.Args[0]), q(op.Qubits[0])), nil
 	case ir.OpRY:
 		if err := checkOp(op, 1, 1); err != nil {
 			return "", err
 		}
-		return indent + fmt.Sprintf("Ry(%g, %s);\n", op.Args[0], q(op.Qubits[0])), nil
+		return indent + fmt.Sprintf("Ry(%s, %s);\n", qsharpDouble(op.Args[0]), q(op.Qubits[0])), nil
 	case ir.OpRZ:
 		if err := checkOp(op, 1, 1); err != nil {
 			return "", err
 		}
-		return indent + fmt.Sprintf("Rz(%g, %s);\n", op.Args[0], q(op.Qubits[0])), nil
+		return indent + fmt.Sprintf("Rz(%s, %s);\n", qsharpDouble(op.Args[0]), q(op.Qubits[0])), nil
 	case ir.OpP:
 		if err := checkOp(op, 1, 1); err != nil {
 			return "", err
 		}
-		return indent + fmt.Sprintf("R1(%g, %s);\n", op.Args[0], q(op.Qubits[0])), nil
+		return indent + fmt.Sprintf("R1(%s, %s);\n", qsharpDouble(op.Args[0]), q(op.Qubits[0])), nil
 	case ir.OpU:
 		if err := checkOp(op, 1, 3); err != nil {
 			return "", err
 		}
 		qi := q(op.Qubits[0])
-		return indent + fmt.Sprintf("Rz(%g, %s);\n", op.Args[2], qi) +
-			indent + fmt.Sprintf("Ry(%g, %s);\n", op.Args[0], qi) +
-			indent + fmt.Sprintf("Rz(%g, %s);\n", op.Args[1], qi), nil
+		return indent + fmt.Sprintf("Rz(%s, %s);\n", qsharpDouble(op.Args[2]), qi) +
+			indent + fmt.Sprintf("Ry(%s, %s);\n", qsharpDouble(op.Args[0]), qi) +
+			indent + fmt.Sprintf("Rz(%s, %s);\n", qsharpDouble(op.Args[1]), qi), nil
 	case ir.OpCNOT:
 		if err := checkOp(op, 2, 0); err != nil {
 			return "", err
@@ -1379,8 +1744,12 @@ func opToQSharp(op ir.Op, indent string) (string, error) {
 		if err := checkOp(op, 2, 0); err != nil {
 			return "", err
 		}
-		return indent + fmt.Sprintf("// iSWAP approximated as SWAP + CZ phases\n") +
-			indent + fmt.Sprintf("SWAP(%s, %s);\n", q(op.Qubits[0]), q(op.Qubits[1])), nil
+		// Exact Clifford expansion; the standard library has no iSWAP.
+		x, y := q(op.Qubits[0]), q(op.Qubits[1])
+		return indent + strings.Join([]string{
+			fmt.Sprintf("S(%s);", x), fmt.Sprintf("S(%s);", y), fmt.Sprintf("H(%s);", x),
+			fmt.Sprintf("CNOT(%s, %s);", x, y), fmt.Sprintf("CNOT(%s, %s);", y, x), fmt.Sprintf("H(%s);", y),
+		}, "\n"+indent) + "\n", nil
 	case ir.OpCCX:
 		if err := checkOp(op, 3, 0); err != nil {
 			return "", err
@@ -1395,26 +1764,17 @@ func opToQSharp(op ir.Op, indent string) (string, error) {
 		if err := checkOp(op, 2, 1); err != nil {
 			return "", err
 		}
-		return indent + fmt.Sprintf("Controlled Rx([%s], (%g, %s));\n", q(op.Qubits[0]), op.Args[0], q(op.Qubits[1])), nil
+		return indent + fmt.Sprintf("Controlled Rx([%s], (%s, %s));\n", q(op.Qubits[0]), qsharpDouble(op.Args[0]), q(op.Qubits[1])), nil
 	case ir.OpCRY:
 		if err := checkOp(op, 2, 1); err != nil {
 			return "", err
 		}
-		return indent + fmt.Sprintf("Controlled Ry([%s], (%g, %s));\n", q(op.Qubits[0]), op.Args[0], q(op.Qubits[1])), nil
+		return indent + fmt.Sprintf("Controlled Ry([%s], (%s, %s));\n", q(op.Qubits[0]), qsharpDouble(op.Args[0]), q(op.Qubits[1])), nil
 	case ir.OpCRZ:
 		if err := checkOp(op, 2, 1); err != nil {
 			return "", err
 		}
-		return indent + fmt.Sprintf("Controlled Rz([%s], (%g, %s));\n", q(op.Qubits[0]), op.Args[0], q(op.Qubits[1])), nil
-	case ir.OpMEASURE:
-		if len(op.Qubits) == 0 {
-			return indent + "// MEASURE all — results collected at end of Run()\n", nil
-		}
-		var b strings.Builder
-		for _, qi := range op.Qubits {
-			fmt.Fprintf(&b, "%slet _ = M(%s);\n", indent, q(qi))
-		}
-		return b.String(), nil
+		return indent + fmt.Sprintf("Controlled Rz([%s], (%s, %s));\n", q(op.Qubits[0]), qsharpDouble(op.Args[0]), q(op.Qubits[1])), nil
 	case ir.OpRESET:
 		if err := checkOp(op, 1, 0); err != nil {
 			return "", err
@@ -1422,135 +1782,8 @@ func opToQSharp(op ir.Op, indent string) (string, error) {
 		return indent + fmt.Sprintf("Reset(%s);\n", q(op.Qubits[0])), nil
 	case ir.OpBARRIER:
 		return indent + "// barrier\n", nil
-	case ir.OpIF:
-		if op.Body == nil && len(op.Then) == 0 {
-			return "", fmt.Errorf("IF missing body")
-		}
-		if op.CondRightBit >= 0 || op.CondCbit < 0 {
-			return "", fmt.Errorf("Q# export only supports IF c[i]==v — use OpenQASM 3 for richer conditions")
-		}
-		cbit := op.CondCbit
-		eq := op.CondEq
-		bodies := op.Then
-		if len(bodies) == 0 && op.Body != nil {
-			bodies = []ir.Op{*op.Body}
-		}
-		var b strings.Builder
-		fmt.Fprintf(&b, "%slet r = M(%s);\n", indent, q(cbit))
-		want := "One"
-		if eq == 0 {
-			want = "Zero"
-		}
-		fmt.Fprintf(&b, "%sif (r == %s) {\n", indent, want)
-		for _, body := range bodies {
-			inner, err := opToQSharp(body, indent+"    ")
-			if err != nil {
-				return "", err
-			}
-			b.WriteString(inner)
-		}
-		b.WriteString(indent + "}\n")
-		if len(op.Else) > 0 {
-			fmt.Fprintf(&b, "%selse {\n", indent)
-			for _, body := range op.Else {
-				inner, err := opToQSharp(body, indent+"    ")
-				if err != nil {
-					return "", err
-				}
-				b.WriteString(inner)
-			}
-			b.WriteString(indent + "}\n")
-		}
-		return b.String(), nil
-	case ir.OpPAR:
-		var b strings.Builder
-		b.WriteString(indent + "// PAR (sequentialized in Q# export)\n")
-		for _, body := range op.Then {
-			inner, err := opToQSharp(body, indent)
-			if err != nil {
-				return "", err
-			}
-			b.WriteString(inner)
-		}
-		return b.String(), nil
 	case ir.OpASSERT:
 		return indent + fmt.Sprintf("// ASSERT %s\n", openQASMCond(op)), nil
-	case ir.OpWHILE:
-		if len(op.Then) == 0 {
-			return "", fmt.Errorf("WHILE missing body")
-		}
-		if op.CondRightBit >= 0 || op.CondCbit < 0 {
-			return "", fmt.Errorf("Q# export only supports WHILE c[i]==v — use OpenQASM 3")
-		}
-		want := "One"
-		if op.CondEq == 0 {
-			want = "Zero"
-		}
-		var b strings.Builder
-		fmt.Fprintf(&b, "%smutable _w = 0;\n", indent)
-		fmt.Fprintf(&b, "%smutable _r = M(%s);\n", indent, q(op.CondCbit))
-		fmt.Fprintf(&b, "%swhile (_r == %s and _w < %d) {\n", indent, want, op.MaxIter)
-		for _, body := range op.Then {
-			inner, err := opToQSharp(body, indent+"    ")
-			if err != nil {
-				return "", err
-			}
-			b.WriteString(inner)
-		}
-		fmt.Fprintf(&b, "%s    set _r = M(%s);\n", indent, q(op.CondCbit))
-		fmt.Fprintf(&b, "%s    set _w += 1;\n", indent)
-		b.WriteString(indent + "}\n")
-		return b.String(), nil
-	case ir.OpSWITCH:
-		if len(op.Cases) == 0 {
-			return "", fmt.Errorf("SWITCH missing cases")
-		}
-		cbit := op.CondCbit
-		if cbit < 0 {
-			cbit = 0
-		}
-		var b strings.Builder
-		fmt.Fprintf(&b, "%slet _sw = M(%s);\n", indent, q(cbit))
-		// Q# has no switch on Result easily for multi-bit; emit if-elif chain on Result for 0/1 only, else comment.
-		first := true
-		for _, arm := range op.Cases {
-			if arm.Default {
-				continue
-			}
-			want := "One"
-			if arm.Value == 0 {
-				want = "Zero"
-			}
-			kw := "if"
-			if !first {
-				kw = "elif"
-			}
-			first = false
-			fmt.Fprintf(&b, "%s%s (_sw == %s) {\n", indent, kw, want)
-			for _, body := range arm.Body {
-				inner, err := opToQSharp(body, indent+"    ")
-				if err != nil {
-					return "", err
-				}
-				b.WriteString(inner)
-			}
-			b.WriteString(indent + "}\n")
-		}
-		for _, arm := range op.Cases {
-			if !arm.Default {
-				continue
-			}
-			fmt.Fprintf(&b, "%selse {\n", indent)
-			for _, body := range arm.Body {
-				inner, err := opToQSharp(body, indent+"    ")
-				if err != nil {
-					return "", err
-				}
-				b.WriteString(inner)
-			}
-			b.WriteString(indent + "}\n")
-		}
-		return b.String(), nil
 	default:
 		return "", fmt.Errorf("unsupported gate %q for Q#", op.Kind)
 	}

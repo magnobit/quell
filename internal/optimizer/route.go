@@ -47,92 +47,201 @@ func routeToCouplingLayout(p *ir.Program, m *topology.CouplingMap) (*ir.Program,
 	return routeToCouplingLayoutContext(context.Background(), p, m)
 }
 
+// routeToCouplingLayoutContext routes p onto m and returns the final
+// logical → physical layout. Classical bits are never remapped: a measurement
+// of a moved qubit still writes the classical bit the source named.
 func routeToCouplingLayoutContext(ctx context.Context, p *ir.Program, m *topology.CouplingMap) (*ir.Program, []string, []int) {
 	if m == nil || p == nil {
 		return p, nil, nil
 	}
-	var notes []string
-	var out []ir.Op
-	swaps := 0
-
-	// Logical → physical mapping (identity start).
 	nq := p.NumQubits
-	phys := make([]int, nq) // phys[logical] = physical
-	for i := 0; i < nq; i++ {
-		phys[i] = i
+	r := &couplingRouter{
+		ctx: ctx, name: m.Name,
+		// Paths stay on the qubits the program declares. A device is usually
+		// larger, and a path through an undeclared qubit has no register slot.
+		m:    m.Within(nq),
+		phys: make([]int, nq), inv: make([]int, nq),
 	}
-	inv := make([]int, nq) // inv[physical] = logical
-	copy(inv, phys)
-
-	remap := func(qs []int) []int {
-		r := make([]int, len(qs))
-		for i, q := range qs {
-			if q >= 0 && q < len(phys) {
-				r[i] = phys[q]
-			} else {
-				r[i] = q
-			}
-		}
-		return r
+	for i := range r.phys {
+		r.phys[i], r.inv[i] = i, i
 	}
-
-	swapPhys := func(a, b int) {
-		la, lb := inv[a], inv[b]
-		phys[la], phys[lb] = b, a
-		inv[a], inv[b] = lb, la
+	out := r.route(p.Ops)
+	if ctx.Err() != nil {
+		return nil, nil, nil
 	}
-
-	for _, op := range p.Ops {
-		if ctx.Err() != nil {
-			return nil, nil, nil
-		}
-		needsRoute := routablePair(op)
-		if !needsRoute || len(op.Qubits) < 2 {
-			cp := op
-			cp.Qubits = remap(op.Qubits)
-			out = append(out, cp)
-			continue
-		}
-		c, t := op.Qubits[0], op.Qubits[1]
-		pc, pt := phys[c], phys[t]
-		if m.Connected(pc, pt) {
-			cp := op
-			cp.Qubits = []int{pc, pt}
-			if len(op.Qubits) > 2 {
-				cp.Qubits = append(cp.Qubits, remap(op.Qubits[2:])...)
-			}
-			out = append(out, cp)
-			continue
-		}
-		path := m.ShortestPath(pc, pt)
-		if path == nil || len(path) < 2 {
-			notes = append(notes, fmt.Sprintf(
-				"routing: no path on %s between physical %d and %d — left CNOT unmapped", m.Name, pc, pt))
-			cp := op
-			cp.Qubits = remap(op.Qubits)
-			out = append(out, cp)
-			continue
-		}
-		// Bubble target toward control along path with SWAPs.
-		for i := len(path) - 1; i > 1; i-- {
-			a, b := path[i], path[i-1]
-			out = append(out, ir.Op{Kind: ir.OpSWAP, Qubits: []int{a, b}})
-			swapPhys(a, b)
-			swaps++
-		}
-		pc, pt = phys[c], phys[t]
-		cp := op
-		cp.Qubits = []int{pc, pt}
-		out = append(out, cp)
-	}
-
-	if swaps > 0 {
-		notes = append(notes, fmt.Sprintf(
-			"routing (%s): inserted %d SWAP(s) for coupling constraints", m.Name, swaps))
+	if r.swaps > 0 {
+		r.notes = append(r.notes, fmt.Sprintf(
+			"routing (%s): inserted %d SWAP(s) for coupling constraints", m.Name, r.swaps))
 	} else {
-		notes = append(notes, fmt.Sprintf("routing (%s): circuit already coupling-compliant", m.Name))
+		r.notes = append(r.notes, fmt.Sprintf("routing (%s): circuit already coupling-compliant", m.Name))
 	}
-	return withOps(p, out), notes, phys
+	return withOps(p, out), r.notes, r.phys
+}
+
+type couplingRouter struct {
+	ctx   context.Context
+	name  string
+	m     *topology.CouplingMap
+	phys  []int    // phys[logical] = physical
+	inv   []int    // inv[physical] = logical
+	log   [][2]int // SWAPs inserted since the enclosing branch began
+	swaps int
+	notes []string
+}
+
+func (r *couplingRouter) swap(a, b int) ir.Op {
+	la, lb := r.inv[a], r.inv[b]
+	r.phys[la], r.phys[lb] = b, a
+	r.inv[a], r.inv[b] = lb, la
+	r.swaps++
+	return ir.Op{Kind: ir.OpSWAP, Qubits: []int{a, b}}
+}
+
+func (r *couplingRouter) moved() bool {
+	for logical, physical := range r.phys {
+		if logical != physical {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *couplingRouter) route(ops []ir.Op) []ir.Op {
+	var out []ir.Op
+	for _, op := range ops {
+		if r.ctx.Err() != nil {
+			return nil
+		}
+		switch op.Kind {
+		case ir.OpMEASURE:
+			out = append(out, r.measure(op))
+		case ir.OpIF, ir.OpWHILE, ir.OpSWITCH:
+			out = append(out, r.control(op))
+		case ir.OpPAR:
+			before := r.swaps
+			body := r.route(op.Then)
+			if r.swaps > before {
+				out = append(out, body...) // SWAPs make it a sequence, not one layer
+				continue
+			}
+			op.Then = body
+			out = append(out, op)
+		case ir.OpCCX, ir.OpCSWAP:
+			if len(op.Qubits) == 3 && !r.allAdjacent(op.Qubits) {
+				out = append(out, r.route(threeQubitToCNOT(op))...)
+				continue
+			}
+			op.Qubits = remapQ(op.Qubits, r.phys)
+			out = append(out, op)
+		default:
+			out = append(out, r.gate(op)...)
+		}
+	}
+	return out
+}
+
+// measure moves the measured qubits and pins the classical destinations.
+func (r *couplingRouter) measure(op ir.Op) ir.Op {
+	if !r.moved() {
+		return op
+	}
+	logical := op.Qubits
+	if len(logical) == 0 { // a bare MEASURE writes c[q] for every qubit q
+		logical = make([]int, len(r.phys))
+		for q := range logical {
+			logical[q] = q
+		}
+	}
+	targets := append([]int(nil), logical...)
+	copy(targets, op.MeasTargets)
+	op.Qubits, op.MeasTargets = remapQ(logical, r.phys), targets
+	return op
+}
+
+// control routes each branch from the current layout and undoes the branch's
+// SWAPs at its end, so the layout afterwards does not depend on which branch
+// ran or how often a loop repeated.
+func (r *couplingRouter) control(op ir.Op) ir.Op {
+	branch := func(ops []ir.Op) []ir.Op {
+		if len(ops) == 0 {
+			return nil
+		}
+		outer := r.log
+		r.log = nil
+		body := r.route(ops)
+		for i := len(r.log) - 1; i >= 0; i-- {
+			body = append(body, r.swap(r.log[i][0], r.log[i][1]))
+		}
+		r.log = outer
+		return body
+	}
+	if op.Body != nil && len(op.Then) == 0 {
+		if body := branch([]ir.Op{*op.Body}); len(body) == 1 {
+			op.Body = &body[0]
+		} else {
+			op.Body, op.Then = nil, body
+		}
+	} else {
+		op.Then = branch(op.Then)
+	}
+	op.Else = branch(op.Else)
+	cases := make([]ir.CaseArm, len(op.Cases))
+	for i, arm := range op.Cases {
+		arm.Body = branch(arm.Body)
+		cases[i] = arm
+	}
+	if len(cases) > 0 {
+		op.Cases = cases
+	}
+	return op
+}
+
+func (r *couplingRouter) allAdjacent(logical []int) bool {
+	qs := remapQ(logical, r.phys)
+	for i := range qs {
+		for j := i + 1; j < len(qs); j++ {
+			if !r.m.Connected(qs[i], qs[j]) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func (r *couplingRouter) gate(op ir.Op) []ir.Op {
+	var out []ir.Op
+	if routablePair(op) {
+		pc, pt := r.phys[op.Qubits[0]], r.phys[op.Qubits[1]]
+		if !r.m.Connected(pc, pt) {
+			path := r.m.ShortestPath(pc, pt)
+			if len(path) < 2 {
+				r.notes = append(r.notes, fmt.Sprintf(
+					"routing: no path on %s between physical %d and %d — left %s unmapped", r.name, pc, pt, op.Kind))
+			}
+			// Bubble target toward control along path with SWAPs.
+			for i := len(path) - 1; i > 1; i-- {
+				out = append(out, r.swap(path[i], path[i-1]))
+				r.log = append(r.log, [2]int{path[i], path[i-1]})
+			}
+		}
+	}
+	op.Qubits = remapQ(op.Qubits, r.phys)
+	return append(out, op)
+}
+
+// threeQubitToCNOT is the exact Clifford+T expansion of CCX and CSWAP.
+func threeQubitToCNOT(op ir.Op) []ir.Op {
+	a, b, c := op.Qubits[0], op.Qubits[1], op.Qubits[2]
+	g := func(k ir.OpKind, qs ...int) ir.Op { return ir.Op{Kind: k, Qubits: qs} }
+	ccx := []ir.Op{
+		g(ir.OpH, c), g(ir.OpCNOT, b, c), g(ir.OpTDG, c), g(ir.OpCNOT, a, c), g(ir.OpT, c),
+		g(ir.OpCNOT, b, c), g(ir.OpTDG, c), g(ir.OpCNOT, a, c), g(ir.OpT, b), g(ir.OpT, c), g(ir.OpH, c),
+		g(ir.OpCNOT, a, b), g(ir.OpT, a), g(ir.OpTDG, b), g(ir.OpCNOT, a, b),
+	}
+	if op.Kind == ir.OpCSWAP {
+		ccx = append([]ir.Op{g(ir.OpCNOT, c, b)}, append(ccx, g(ir.OpCNOT, c, b))...)
+	}
+	return ccx
 }
 
 func noiseScoreNote(p *ir.Program) []string {

@@ -171,7 +171,7 @@ func newCompileCmd() *cobra.Command {
 					programs[i] = routed
 				}
 				useOptimized = false
-				fmt.Printf("Device  : %s (%s, %s)\n", prof.ID, prof.Kind, prof.Topology)
+				fmt.Fprintf(cmd.ErrOrStderr(), "Device  : %s (%s, %s)\n", prof.ID, prof.Kind, prof.Topology)
 			}
 
 			targets, err := compile.ResolveTargets(target)
@@ -190,7 +190,7 @@ func newCompileCmd() *cobra.Command {
 				}
 				if !notesPrinted {
 					for _, n := range emitted[targets[0]].OptimizerNotes {
-						fmt.Printf("Optimizer: %s\n", n)
+						fmt.Fprintf(cmd.ErrOrStderr(), "Optimizer: %s\n", n)
 					}
 					notesPrinted = true
 				}
@@ -208,9 +208,9 @@ func newCompileCmd() *cobra.Command {
 						if len(programs) > 1 {
 							label = fmt.Sprintf("set %d %s", i+1, one)
 						}
-						fmt.Printf("===== %s =====\n", label)
+						fmt.Fprintf(cmd.OutOrStdout(), "===== %s =====\n", label)
 					}
-					fmt.Println(body)
+					fmt.Fprintln(cmd.OutOrStdout(), body)
 				}
 			}
 			if verified && ev.Status == optequiv.StatusNotEquivalent {
